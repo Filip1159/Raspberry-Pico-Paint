@@ -3,6 +3,8 @@
 #include <Arduino.h>
 #include <SPI.h>
 
+#include <cstring>
+
 #include "config.h"
 #include "paint/color.h"
 
@@ -159,10 +161,11 @@ void Ili9488::setRotation(uint8_t rotation) {
 
   switch (rotation & 0x03) {
     case 0:
-      // Both address axes are reversed relative to rotation 2, giving a true
-      // 180-degree portrait flip rather than a mirror image. Touch mapping in
+      // A true 180-degree portrait flip of rotation 2 (0x88 = MY + BGR) toggles
+      // both MY and MX, giving MX + BGR. 0xC8 (MY + MX) would toggle only MX
+      // and show a left-right mirror image. Touch mapping in
       // input/orientation.h uses the same full flip.
-      madctl = 0xC8;  // MX + MY + BGR
+      madctl = 0x48;  // MX + BGR
       width_ = 320;
       height_ = 480;
       break;
@@ -265,7 +268,8 @@ void Ili9488::fillScreen(uint16_t color) {
   digitalWrite(config::kDisplayCs, HIGH);
 }
 
-void Ili9488::flush(const Rect& rect, const uint16_t* pixels, int stride) {
+void Ili9488::flush(const Rect& rect, const uint16_t* pixels, int stride,
+                    RowFilter filter, void* filterCtx) {
   if (!pixels) {
     return;
   }
@@ -283,6 +287,11 @@ void Ili9488::flush(const Rect& rect, const uint16_t* pixels, int stride) {
 
   for (int y = 0; y < r.h; ++y) {
     const uint16_t* src = pixels + static_cast<size_t>(r.y + y) * stride + r.x;
+    if (filter) {
+      std::memcpy(filterRow_, src, static_cast<size_t>(r.w) * sizeof(uint16_t));
+      filter(filterCtx, r.y + y, r.x, r.w, filterRow_);
+      src = filterRow_;
+    }
     uint8_t* dst = line_;
     for (int x = 0; x < r.w; ++x) {
       const uint16_t c = src[x];

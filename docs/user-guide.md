@@ -29,7 +29,7 @@ The top bar is 48 px high and contains six 44×44 touch targets:
 | Button | Action |
 |---|---|
 | Brush icon | Open the tool sheet: brush, eraser, line, rectangle, ellipse, fill and eyedropper |
-| Size dots | Choose a brush size from 1 to 32 px |
+| Size dots | Choose a brush size / shape line width from 1 to 32 px |
 | Colour circle | Open the palette, recent colours or the HSV picker |
 | Undo arrow | Undo the last action; disabled when there is nothing to undo |
 | Redo arrow | Redo the last undone action; disabled when there is nothing to redo |
@@ -43,8 +43,12 @@ clips it to the canvas.
 
 - **Brush** paints with the current colour and size.
 - **Eraser** paints paper white.
-- **Line**, **Rectangle** and **Ellipse** show a live preview while you drag.
-  The **Outline/Filled** option is available for rectangle and ellipse.
+- **Line**, **Rectangle** and **Ellipse** show a live preview while you drag;
+  the preview is exactly what is drawn on release. They are stroked with the
+  current size (1–32 px, the same setting as the brush; the size sheet reads
+  `Line width` while a shape tool is active). Lines have round ends like a
+  brush stroke; rectangles keep square corners. The **Outline/Filled** option
+  is available for rectangle and ellipse, and filled shapes preview filled.
 - **Fill** floods the connected area under your finger with the current colour.
   Very complex fills may be refused with `Fill area too complex` and leave the
   canvas unchanged.

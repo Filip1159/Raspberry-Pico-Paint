@@ -16,6 +16,11 @@ class Ili9488 {
  public:
   static constexpr int kMaxWidth = 480;
 
+  // Optional per-row hook applied to a copy of each outgoing row before the
+  // RGB666 conversion; `row[0]` is screen pixel (x, y). Used to draw the shape
+  // preview on top of the canvas without touching the framebuffer.
+  using RowFilter = void (*)(void* ctx, int y, int x, int w, uint16_t* row);
+
   bool begin();
   void setRotation(uint8_t rotation);
   void setSpiClock(uint32_t hz);
@@ -26,7 +31,8 @@ class Ili9488 {
   uint8_t rotation() const { return rotation_; }
 
   void fillScreen(uint16_t color);
-  void flush(const Rect& rect, const uint16_t* pixels, int stride);
+  void flush(const Rect& rect, const uint16_t* pixels, int stride,
+             RowFilter filter = nullptr, void* filterCtx = nullptr);
 
  private:
   void reset();
@@ -43,6 +49,7 @@ class Ili9488 {
   int height_ = 480;
   uint32_t spiHz_ = 27000000;
   uint8_t line_[kMaxWidth * 3] = {};
+  uint16_t filterRow_[kMaxWidth] = {};
 };
 
 }  // namespace paint

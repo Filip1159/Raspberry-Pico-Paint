@@ -1,8 +1,9 @@
 #pragma once
 
-// Line, rectangle and ellipse outlines, scanline flood fill, and an XOR
-// rubber-band preview for dragged shapes. Header-only and Arduino-free so the
-// native tests exercise the same code that runs on the Pico.
+// Line, rectangle and ellipse outlines (1 px or thick), scanline flood fill,
+// and a flush-time rubber-band preview for dragged shapes. Header-only and
+// Arduino-free so the native tests exercise the same code that runs on the
+// Pico.
 
 #include <cmath>
 #include <cstdint>
@@ -186,73 +187,340 @@ void rasterFilledSpans(ShapeKind kind, Point a, Point b, Span&& span) {
   }
 }
 
-// Bounding box of a shape, padded by one pixel for outline and tail pixels.
-inline Rect shapeBounds(Point a, Point b) {
-  const int x0 = a.x < b.x ? a.x : b.x;
-  const int x1 = a.x < b.x ? b.x : a.x;
-  const int y0 = a.y < b.y ? a.y : b.y;
-  const int y1 = a.y < b.y ? b.y : a.y;
-  return Rect{static_cast<int16_t>(x0 - 1), static_cast<int16_t>(y0 - 1),
-              static_cast<int16_t>(x1 - x0 + 3), static_cast<int16_t>(y1 - y0 + 3)};
-}
+constexpr float kSpanEps = 1e-3f;
+
+inline int ceilPx(float v) { return static_cast<int>(std::ceil(v - kSpanEps)); }
+inline int floorPx(float v) { return static_cast<int>(std::floor(v + kSpanEps)); }
 
 }  // namespace shape_detail
 
-// Rubber-band preview. Saves the background pixels under the shape path, draws
-// the shape in the actual colour, and on update/cancel restores the saved
-// background. No XOR inversion — the preview shows the real colour from the
-// start.
+// A rasterised shape stored as at most two horizontal spans per screen row
+// (left/right side of an outline, or one span for lines and filled shapes).
+// The same table drives the live preview and the final commit, so what the
+// user sees while dragging is exactly what gets painted.
 //
-// Filled shapes preview as an outline while dragging. Saving a full filled
-// region would need a second framebuffer; the outline still communicates the
-// final bounds, and commit fills the shape with one undoable action.
-class ShapePreview {
+// Width 1 uses the classic pixel rasterisers above. Wider strokes are centred
+// on the shape path like the round brush (even widths extend one pixel further
+// up/left, matching brushMaskForSize/stampBrush):
+//   - rectangles: a square-cornered band `width` pixels thick,
+//   - ellipses: the ring between the radii offset by +/- width/2,
+//   - lines: a round-capped capsule of radius width/2.
+class ShapeSpans {
  public:
-  static constexpr int kMaxPixels = 2048;  // max outline perimeter (2*(320+480))
+  static constexpr int kRows = config::kScreenHeight;
 
-  struct SavedPixel {
-    int16_t x;
-    int16_t y;
-    uint16_t color;
+  struct Span {
+    int16_t x0;
+    int16_t x1;
+    bool empty() const { return x0 > x1; }
   };
 
+  const Rect& bounds() const { return bounds_; }
+
+  void build(const Rect& clip, ShapeKind kind, Point a, Point b, int width,
+             bool filled) {
+    clear();
+    clip_ = clip;
+    if (width < 1) {
+      width = 1;
+    }
+    if (width == 1) {
+      buildThin(kind, a, b, filled);
+      return;
+    }
+    switch (kind) {
+      case ShapeKind::Line:
+        buildThickLine(a, b, width);
+        break;
+      case ShapeKind::Rect:
+        buildThickRect(a, b, width, filled);
+        break;
+      case ShapeKind::Ellipse:
+        buildThickEllipse(a, b, width, filled);
+        break;
+    }
+  }
+
+  bool contains(int x, int y) const {
+    if (y < 0 || y >= kRows) {
+      return false;
+    }
+    for (const Span& s : rows_[y]) {
+      if (!s.empty() && x >= s.x0 && x <= s.x1) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // Calls fn(y, x0, x1) for every non-empty span (inclusive, already clipped).
+  template <typename Fn>
+  void forEach(Fn&& fn) const {
+    if (bounds_.empty()) {
+      return;
+    }
+    for (int y = bounds_.y; y < bounds_.bottom(); ++y) {
+      for (const Span& s : rows_[y]) {
+        if (!s.empty()) {
+          fn(y, s.x0, s.x1);
+        }
+      }
+    }
+  }
+
+  // Paints the spans of row y that fall inside [x, x + w) into `row`, where
+  // row[0] is screen pixel x.
+  void paintRow(int y, int x, int w, uint16_t* row, uint16_t color) const {
+    if (y < bounds_.y || y >= bounds_.bottom()) {
+      return;
+    }
+    for (const Span& s : rows_[y]) {
+      const int from = s.x0 > x ? s.x0 : x;
+      const int to = s.x1 < x + w - 1 ? s.x1 : x + w - 1;
+      for (int px = from; px <= to; ++px) {
+        row[px - x] = color;
+      }
+    }
+  }
+
+ private:
+  void clear() {
+    for (auto& row : rows_) {
+      row[0] = row[1] = Span{INT16_MAX, INT16_MIN};
+    }
+    bounds_ = Rect{};
+    minX_ = minY_ = INT16_MAX;
+    maxX_ = maxY_ = INT16_MIN;
+  }
+
+  void addSpan(int side, int y, int x0, int x1) {
+    if (y < clip_.y || y >= clip_.bottom() || y < 0 || y >= kRows) {
+      return;
+    }
+    if (x0 < clip_.x) {
+      x0 = clip_.x;
+    }
+    if (x1 > clip_.right() - 1) {
+      x1 = clip_.right() - 1;
+    }
+    if (x0 > x1) {
+      return;
+    }
+    Span& s = rows_[y][side];
+    if (x0 < s.x0) {
+      s.x0 = static_cast<int16_t>(x0);
+    }
+    if (x1 > s.x1) {
+      s.x1 = static_cast<int16_t>(x1);
+    }
+    if (x0 < minX_) minX_ = x0;
+    if (x1 > maxX_) maxX_ = x1;
+    if (y < minY_) minY_ = y;
+    if (y > maxY_) maxY_ = y;
+    bounds_ = Rect{static_cast<int16_t>(minX_), static_cast<int16_t>(minY_),
+                   static_cast<int16_t>(maxX_ - minX_ + 1),
+                   static_cast<int16_t>(maxY_ - minY_ + 1)};
+  }
+
+  void buildThin(ShapeKind kind, Point a, Point b, bool filled) {
+    if (filled && kind != ShapeKind::Line) {
+      shape_detail::rasterFilledSpans(kind, a, b, [&](int x, int y, int w) {
+        addSpan(0, y, x, x + w - 1);
+      });
+      return;
+    }
+    // Outline pixels left of the centre go to span 0 and the rest to span 1;
+    // each half of a rectangle/ellipse outline is contiguous within a row.
+    // A Bresenham line is contiguous within a row, so it uses span 0 only.
+    const int mid2 = a.x + b.x;
+    const bool line = kind == ShapeKind::Line;
+    shape_detail::rasterShape(kind, a, b, [&](int x, int y) {
+      addSpan(line || 2 * x < mid2 ? 0 : 1, y, x, x);
+    });
+  }
+
+  void buildThickRect(Point a, Point b, int width, bool filled) {
+    const int lo = width / 2;
+    const int hi = width - 1 - lo;
+    const int ox0 = (a.x < b.x ? a.x : b.x) - lo;
+    const int ox1 = (a.x < b.x ? b.x : a.x) + hi;
+    const int oy0 = (a.y < b.y ? a.y : b.y) - lo;
+    const int oy1 = (a.y < b.y ? b.y : a.y) + hi;
+    const int hx0 = ox0 + width;
+    const int hx1 = ox1 - width;
+    const int hy0 = oy0 + width;
+    const int hy1 = oy1 - width;
+    for (int y = oy0; y <= oy1; ++y) {
+      if (!filled && hx0 <= hx1 && y >= hy0 && y <= hy1) {
+        addSpan(0, y, ox0, hx0 - 1);
+        addSpan(1, y, hx1 + 1, ox1);
+      } else {
+        addSpan(0, y, ox0, ox1);
+      }
+    }
+  }
+
+  void buildThickEllipse(Point a, Point b, int width, bool filled) {
+    using shape_detail::ceilPx;
+    using shape_detail::floorPx;
+    const float shift = (width % 2 == 0) ? -0.5f : 0.0f;
+    const int x0 = a.x < b.x ? a.x : b.x;
+    const int x1 = a.x < b.x ? b.x : a.x;
+    const int y0 = a.y < b.y ? a.y : b.y;
+    const int y1 = a.y < b.y ? b.y : a.y;
+    const float cx = (x0 + x1) * 0.5f + shift;
+    const float cy = (y0 + y1) * 0.5f + shift;
+    const float rx = (x1 - x0) * 0.5f;
+    const float ry = (y1 - y0) * 0.5f;
+    const float half = width * 0.5f;
+    const float ox = rx + half;
+    const float oy = ry + half;
+    const float ix = rx - half;
+    const float iy = ry - half;
+    const bool hollow = !filled && ix > 0.0f && iy > 0.0f;
+
+    const int yStart = ceilPx(cy - oy);
+    const int yEnd = floorPx(cy + oy);
+    for (int y = yStart; y <= yEnd; ++y) {
+      const float ty = (static_cast<float>(y) - cy) / oy;
+      const float outer = 1.0f - ty * ty;
+      const float d = outer > 0.0f ? ox * std::sqrt(outer) : 0.0f;
+      const int left = ceilPx(cx - d);
+      const int right = floorPx(cx + d);
+      if (left > right) {
+        continue;
+      }
+      if (hollow) {
+        const float ti = (static_cast<float>(y) - cy) / iy;
+        const float inner = 1.0f - ti * ti;
+        if (inner > 0.0f) {
+          // Pixels strictly inside the inner ellipse form the hole.
+          const float di = ix * std::sqrt(inner);
+          const int holeL = static_cast<int>(std::floor(cx - di + shape_detail::kSpanEps)) + 1;
+          const int holeR = static_cast<int>(std::ceil(cx + di - shape_detail::kSpanEps)) - 1;
+          if (holeL <= holeR) {
+            addSpan(0, y, left, holeL - 1);
+            addSpan(1, y, holeR + 1, right);
+            continue;
+          }
+        }
+      }
+      addSpan(0, y, left, right);
+    }
+  }
+
+  void buildThickLine(Point a, Point b, int width) {
+    using shape_detail::ceilPx;
+    using shape_detail::floorPx;
+    const float shift = (width % 2 == 0) ? -0.5f : 0.0f;
+    const float ax = a.x + shift;
+    const float ay = a.y + shift;
+    const float bx = b.x + shift;
+    const float by = b.y + shift;
+    const float r = width * 0.5f;
+    const float dx = bx - ax;
+    const float dy = by - ay;
+    const float len2 = dx * dx + dy * dy;
+    const float len = std::sqrt(len2);
+    constexpr float kInf = 1e30f;
+
+    const int yStart = ceilPx((ay < by ? ay : by) - r);
+    const int yEnd = floorPx((ay < by ? by : ay) + r);
+    for (int y = yStart; y <= yEnd; ++y) {
+      const float fy = static_cast<float>(y);
+      float lo = kInf;
+      float hi = -kInf;
+      // The capsule is round cap A + band + round cap B. Its row cut is one
+      // interval, the union of the three pieces' cuts.
+      const auto cap = [&](float px, float py) {
+        const float t = fy - py;
+        const float in = r * r - t * t;
+        if (in >= 0.0f) {
+          const float s = std::sqrt(in);
+          lo = px - s < lo ? px - s : lo;
+          hi = px + s > hi ? px + s : hi;
+        }
+      };
+      cap(ax, ay);
+      cap(bx, by);
+
+      if (len2 > 0.0f) {
+        const float ry = fy - ay;
+        float bandLo = -kInf;
+        float bandHi = kInf;
+        bool inBand = true;
+        // Perpendicular distance |(p - a) x d| / |d| <= r.
+        if (dy == 0.0f) {
+          inBand = std::fabs(ry * dx) <= r * len;
+        } else {
+          float p = (ry * dx - r * len) / dy;
+          float q = (ry * dx + r * len) / dy;
+          if (p > q) {
+            const float t = p;
+            p = q;
+            q = t;
+          }
+          bandLo = ax + p;
+          bandHi = ax + q;
+        }
+        // Projection 0 <= (p - a) . d <= |d|^2.
+        if (dx == 0.0f) {
+          const float proj = ry * dy;
+          inBand = inBand && proj >= 0.0f && proj <= len2;
+        } else {
+          float p = (-ry * dy) / dx;
+          float q = (len2 - ry * dy) / dx;
+          if (p > q) {
+            const float t = p;
+            p = q;
+            q = t;
+          }
+          bandLo = ax + p > bandLo ? ax + p : bandLo;
+          bandHi = ax + q < bandHi ? ax + q : bandHi;
+        }
+        if (inBand && bandLo <= bandHi) {
+          lo = bandLo < lo ? bandLo : lo;
+          hi = bandHi > hi ? bandHi : hi;
+        }
+      }
+      if (lo <= hi) {
+        addSpan(0, y, ceilPx(lo), floorPx(hi));
+      }
+    }
+  }
+
+  Span rows_[kRows][2];
+  Rect clip_{};
+  Rect bounds_{};
+  int minX_ = INT16_MAX;
+  int minY_ = INT16_MAX;
+  int maxX_ = INT16_MIN;
+  int maxY_ = INT16_MIN;
+};
+
+// Rubber-band preview. The preview is never written into the framebuffer:
+// the shape is kept as a span table and painted over canvas rows on their way
+// to the panel (see overlayRow(), used as the display flush row filter). An
+// update only marks the previous and new bounds dirty, so nothing can be left
+// behind and there is no per-pixel save buffer to overflow, whatever the
+// stroke width. Filled shapes preview filled.
+class ShapePreview {
+ public:
   bool active() const { return active_; }
 
   void update(Canvas& canvas, ShapeKind kind, Point a, Point b, uint16_t color,
-              bool filled = false) {
-    (void)filled;  // outline preview is used for both modes
+              bool filled = false, int width = 1) {
     if (!canvas.ready()) {
       return;
     }
-    // Restore previous background.
+    // The new shape can lie entirely on the other side of the anchor, so the
+    // previous bounds must be re-flushed as well as the new ones.
     if (active_) {
-      restore(canvas);
+      canvas.markDirty(spans_.bounds());
     }
-
-    // Compute new bounds and save new background.
-    kind_ = kind;
-    a_ = a;
-    b_ = b;
+    spans_.build(canvas.bounds(), kind, a, b, width, filled);
     color_ = color;
-
-    count_ = 0;
-    shape_detail::rasterShape(kind_, a_, b_, [&](int x, int y) {
-      if (!inBounds(canvas, x, y) || count_ >= kMaxPixels) {
-        return;
-      }
-      saved_[count_++] = {static_cast<int16_t>(x), static_cast<int16_t>(y),
-                          canvas.pixels()[y * canvas.stride() + x]};
-    });
-
-    // Draw new shape in the actual colour.
-    shape_detail::rasterShape(kind_, a_, b_, [&](int x, int y) {
-      if (!inBounds(canvas, x, y)) {
-        return;
-      }
-      canvas.pixels()[y * canvas.stride() + x] = color_;
-    });
-
-    canvas.markDirty(shape_detail::shapeBounds(a_, b_));
+    canvas.markDirty(spans_.bounds());
     active_ = true;
   }
 
@@ -260,62 +528,42 @@ class ShapePreview {
     if (!active_) {
       return;
     }
-    restore(canvas);
-    canvas.markDirty(shape_detail::shapeBounds(a_, b_));
+    canvas.markDirty(spans_.bounds());
     active_ = false;
   }
+
+  // Display row filter: paints the preview into one outgoing row, where row[0]
+  // is screen pixel (x, y) and the row is w pixels wide.
+  void overlayRow(int y, int x, int w, uint16_t* row) const {
+    if (active_) {
+      spans_.paintRow(y, x, w, row, color_);
+    }
+  }
+
+  // True when the preview paints screen pixel (x, y). Used by tests.
+  bool covers(int x, int y) const { return active_ && spans_.contains(x, y); }
 
   // Replaces any preview with the final shape and records it as one undo
   // action. The caller publishes the action with undo.commit().
   void commit(Canvas& canvas, UndoStack& undo, ShapeKind kind, Point a, Point b,
-              uint16_t color, bool filled = false) {
+              uint16_t color, bool filled = false, int width = 1) {
     cancel(canvas);
     undo.beginAction();
-    if (filled) {
-      shape_detail::rasterFilledSpans(
-          kind, a, b, [&](int x, int y, int width) {
-            const Rect span = Rect{static_cast<int16_t>(x),
-                                   static_cast<int16_t>(y),
-                                   static_cast<int16_t>(width), 1}
-                                  .intersect(canvas.bounds());
-            if (span.empty()) {
-              return;
-            }
-            undo.captureRect(canvas, span);
-            canvas.fillRect(span, color);
-          });
-    } else {
-      shape_detail::rasterShape(kind, a, b, [&](int x, int y) {
-        if (!inBounds(canvas, x, y)) {
-          return;
-        }
-        undo.captureRect(
-            canvas,
-            Rect{static_cast<int16_t>(x), static_cast<int16_t>(y), 1, 1});
-        canvas.pixels()[y * canvas.stride() + x] = color;
-      });
+    if (!canvas.ready()) {
+      return;
     }
-    canvas.markDirty(shape_detail::shapeBounds(a, b));
+    spans_.build(canvas.bounds(), kind, a, b, width, filled);
+    spans_.forEach([&](int y, int x0, int x1) {
+      const Rect span{static_cast<int16_t>(x0), static_cast<int16_t>(y),
+                      static_cast<int16_t>(x1 - x0 + 1), 1};
+      undo.captureRect(canvas, span);
+      canvas.fillRect(span, color);
+    });
+    canvas.markDirty(spans_.bounds());
   }
 
  private:
-  static bool inBounds(const Canvas& canvas, int x, int y) {
-    return canvas.bounds().contains(static_cast<int16_t>(x), static_cast<int16_t>(y));
-  }
-
-  void restore(Canvas& canvas) {
-    for (int i = 0; i < count_; ++i) {
-      const SavedPixel& p = saved_[i];
-      canvas.pixels()[p.y * canvas.stride() + p.x] = p.color;
-    }
-    count_ = 0;
-  }
-
-  SavedPixel saved_[kMaxPixels];
-  int count_ = 0;
-  ShapeKind kind_ = ShapeKind::Line;
-  Point a_{};
-  Point b_{};
+  ShapeSpans spans_;
   uint16_t color_ = 0;
   bool active_ = false;
 };

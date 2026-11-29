@@ -725,7 +725,9 @@ void Ui::activateSheetItem(Point p, uint32_t nowMs) {
         dirty_.add(ui_layout::kButtons[1]);
         setSheet(Sheet::None);
         char buffer[24];
-        std::snprintf(buffer, sizeof(buffer), "Brush %u px", static_cast<unsigned>(brushSize_));
+        std::snprintf(buffer, sizeof(buffer), "%s %u px",
+                      isShapeTool(tool_) ? "Line" : "Brush",
+                      static_cast<unsigned>(brushSize_));
         showToast(buffer, nowMs);
       }
       break;
@@ -1608,8 +1610,9 @@ void Ui::drawSheet(uint16_t* fb, int fbWidth, const Rect& clip) {
         drawTextLeftCentered(fb, fbWidth, clip, r, kToolNames[i], kText, 2, 8);
       }
 
-      // Contextual options row: brush/size entry point plus the shape fill
-      // mode. Outline/filled are disabled while a non-shape tool is active.
+      // Contextual options row: brush size / line width entry point plus the
+      // shape fill mode. Shapes are stroked with the same size as the brush.
+      // Outline/filled are disabled while a non-shape tool is active.
       const Rect size = ui_layout::kToolsSizeButton;
       gfx::fillRect(fb, fbWidth, clip, size, kButton);
       gfx::drawRect(fb, fbWidth, clip, size, kButtonBorder);
@@ -1669,7 +1672,8 @@ void Ui::drawSheet(uint16_t* fb, int fbWidth, const Rect& clip) {
 
     case Sheet::Size: {
       char title[32];
-      std::snprintf(title, sizeof(title), "Brush size: %u px",
+      std::snprintf(title, sizeof(title), "%s: %u px",
+                    isShapeTool(tool_) ? "Line width" : "Brush size",
                     static_cast<unsigned>(brushSize_));
       gfx::drawText(fb, fbWidth, clip, {16, static_cast<int16_t>(sheet.y + 8)},
                     title, kText, 2);

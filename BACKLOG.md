@@ -1,8 +1,8 @@
 # Pico Paint — Backlog & Implementation Plan
 
 **Target hardware:** Raspberry Pi Pico 2 W (RP2350, 4 MB flash, 520 KB SRAM) + 4" 480×320 ILI9488 SPI TFT (used in **portrait 320×480**) with **HR2046 / XPT2046-compatible** resistive touch
-**Status:** M0–M6 hardware-validated; M7-1–M7-8 (non-blocking Wi-Fi, Wi-Fi & OTA status screen, ArduinoOTA callbacks, OTA autosave/undo handling, progress overlay, reserve preflight, `pico2w_ota` environment and version banner) implemented and native-tested; M7-12 security documentation complete; a first OTA upload is confirmed through the Windows helper; M7-9–M7-11 hardware validation remains. **M8-1–M8-9 are source-complete and native-tested, but M8 hardware acceptance is still pending** (rotation/touch mapping, idle wake, persistence, recovery entry, boot-health counting and self-tests). The M6 save/load/gallery, autosave recovery, storage gauge, config migration and diagnostics flows were confirmed on hardware; M4/M5 follow-up re-measurement and the long-term flash-wear soak remain.
-**Last updated:** 2026-10-26
+**Status:** M0–M8 complete and hardware-validated (v1.0 scope). M7 OTA cycles, failure paths and USB recovery, the M8 hardware acceptance, and the M4/M5 follow-up re-checks were confirmed on the device by the hardware owner on 2026-11-29. A shape-preview residue bug (old ellipse/rectangle outline left on the panel when dragging across the anchor) was fixed the same day. M9 hardening & release is next; the long-term flash-wear soak is part of M9-3.
+**Last updated:** 2026-11-29
 
 ---
 
@@ -45,7 +45,7 @@ Layers, zoom/pan, text tool, image import, SD card, cloud sync, PNG export over 
 - M4 was **hardware-validated on 2026-10-24** with the diagnostics build on COM16. Drawing, undo, New-canvas clear and the overlay flows work. Free heap is **57,008 B** on the normal build and **56,904 B** on the diag build, flat through 5+ minutes of activity; the estimated 58,576 B budget differs only by allocator overhead.
 - M4 flushes: 1 px stroke ~139–152 µs/frame (100 Hz touch-limited), 8 px ~143–153 µs (87–96 Hz), 24 px ~648–681 µs (78–93 Hz); first-dab flush 0.33–1.0 ms. A 3.9 s 1 px stroke used 31 undo tile records / 4,560 B; five 24 px dots used 11 records / 1,372 B and undid in 2.1–3.1 ms.
 - M4 profiling found two follow-ups: long 8/24 px squiggles exceeded the 32-tile per-action undo cap and showed "Stroke too large to undo" (M4-11), and HSV taps take 90–103 ms with the 179 ms HSV open, above the 50 ms target (M4-12).
-- M4-11 is implemented: one action may now reference all **51** tile records (up from 32), and a 40-tile action plus the 52-tile overflow path are covered by native tests. M4-12 is implemented: the HSV square paints a 32×32 grid, S/V taps dirty only the old/new 21×21 marker bounds, and hue taps dirty only 7×30 marker bounds plus the square. Hardware re-measurement of both is still pending.
+- M4-11 is implemented: one action may now reference all **51** tile records (up from 32), and a 40-tile action plus the 52-tile overflow path are covered by native tests. M4-12 is implemented: the HSV square paints a 32×32 grid, S/V taps dirty only the old/new 21×21 marker bounds, and hue taps dirty only 7×30 marker bounds plus the square. Both were re-checked on hardware on 2026-11-29.
 - M5 builds verified on 2026-10-24; latest build after the follow-ups: `pico2w_usb` RAM **160,208 B (30.6%)**, flash **430,212 B (20.6%)**; `pico2w_diag` RAM **160,308 B**, flash **431,492 B (20.6%)**. Native suite **47/47** including shape preview/cancel, commit+undo for rect/ellipse/filled shapes, 40-tile undo actions, flood fill inside/outside outline, flood fill noop, tool options and canvas clamping. Free heap budget **36,400 B**.
 - M6-1–M6-3 are implemented on 2026-10-25: `paint/crc32.h` (IEEE CRC-32), `paint/codec_rle` (16-bit run/literal tokens, strict decoder and validator), `paint/pnt` (32-byte header, streaming RLE + raw 64×86 thumbnail, verified decode) and `storage/pnt_file` (`.tmp` write, CRC/RLE verification, then rename). The native suite covers known CRC vectors, incremental CRC, RLE round-trip/worst-case/corrupt streams, header validation, pixel-identical `.pnt` round-trip, thumbnail sampling, CRC rejection and bad-argument paths.
 - M6-4/M6-5 are implemented on 2026-10-25: the menu has separate **Save**/**Save as** entries; Save overwrites the current document or asks for a new name, and Save as allocates the next free `imgNNNN.pnt` and confirms it. Gallery taps open a load confirmation that warns about unsaved changes; long-press opens a delete confirmation. The gallery is a paged 2×2 grid with streamed thumbnails, filenames, page arrows and an empty state. `storage/paint_files` scans/sorts up to 32 `*.pnt` files and allocates names by checking the real directory, so Save as cannot collide with files beyond the index cap. At that stage the native suite was **63/63** (name/path helpers, menu layout, save-as flow, gallery paging, load/delete confirmations and empty state), with builds at `pico2w_usb`/`pico2w_ota` RAM **161,352 B**, flash **439,300 B** and `pico2w_diag` RAM **161,452 B**, flash **440,588 B**.
@@ -65,7 +65,11 @@ Layers, zoom/pan, text tool, image import, SD card, cloud sync, PNG export over 
 - Measured M3 UI flushes: 44×44 top-bar button 1.85–1.98 ms; 288×36 toast 9.44 ms; sheet flushes 34.9–98.7 ms; full-screen transition 139.3 ms. `setSheet()` now dirties only the affected 44×44 button(s) instead of the whole 320×48 bar, saving ~12 ms per sheet transition. Details in `docs/performance.md`.
 - Git repository initialized (`main`); M1, M2, the M3 touch driver/UI shell and the M4 drawing engine are committed.
 
-**Next action:** Run the M8 hardware acceptance and then finish M7-9–M7-11. First flash `pico2w_usb` and verify rotation 0/2 (a true 180° flip, not a mirror), touch mapping and calibration in both rotations, all four brightness steps, 60 s dim / 5 min off / first-touch wake, settings persistence across a power cycle, safe-mode entry by hold-at-boot, the three boot-health failures, and the Display/Touch/Storage self-tests. Then power the Pico, confirm its current IP in the Wi-Fi & OTA screen, and run ten consecutive `tools/ota_windows.sh` uploads while checking that drawings/config survive. Exercise wrong-password, Wi-Fi loss, power loss and low-space paths, and verify USB/BOOTSEL recovery. Record `[mem] free heap before net` / `[mem] free heap` from the serial log and re-measure the M4-11 long strokes, M4-12 HSV taps, the filled-shape options row and the M5-8 clamp/cancel edge cases on the same hardware session. The pre-change measurements and expected payload reductions are in `docs/performance.md`.
+- 2026-11-29: fixed shape-preview residue. `ShapePreview::update()` restored the previous outline in the framebuffer but only marked the *new* bounds dirty, so dragging an ellipse (or rectangle/line) back and forth across its anchor left the old outline on the panel. The previous bounds are now flushed too; the preview also saves and paints in one pass, paints only pixels whose background was saved, and restores in reverse so double-plotted pixels cannot leak the preview colour. Native suite **76/76** (adds a left/right/left drag regression test).
+- 2026-11-29: fixed the flipped-portrait rotation. Rotation 0 used MADCTL `0xC8` (MY + MX + BGR), which relative to the upright `0x88` flips only the column order, so the whole screen appeared mirrored left-right. It now uses `0x48` (MX + BGR), a true 180° flip that matches the full-flip touch mapping in `input/orientation.h`. Confirmed on hardware.
+- 2026-11-29: added line width for line/rectangle/ellipse (M5-9) and moved the shape preview out of the framebuffer into a flush-time row filter. Native suite **79/79**; `pico2w_usb` RAM **157,220 B**, flash **507,524 B**; `pico2w_diag` RAM **157,320 B**, flash **508,804 B**.
+
+**Next action:** Flash `pico2w_usb` and try line width on the line/rectangle/ellipse tools (M5-9), including large 24–32 px shapes; then start M9. Record `[mem] free heap before net` / `[mem] free heap` from the serial log to close M2-8, then begin the M9 fuzzing, soak and power-cycle work and prepare the v1.0.0 release artifacts.
 
 ---
 
@@ -145,9 +149,9 @@ Resolved:
 Still to verify on the bench:
 
 - [ ] `LED` pin current (control input vs raw LED) and total backlight current at 3.3 V.
-- [ ] Is 4 MB flash correct for this Pico 2 W? (Standard Pico 2 W = 4 MB.)
+- [x] Is 4 MB flash correct for this Pico 2 W? (Standard Pico 2 W = 4 MB.) *Confirmed in M0-4.*
 - [ ] Will there be a physical button for reset/BOOTSEL access in the enclosure?
-- [ ] Is the touch panel's raw range usable across the whole screen (check calibration at all four corners)?
+- [x] Is the touch panel's raw range usable across the whole screen (check calibration at all four corners)? *Confirmed in M3-1/M3-9.*
 
 ---
 
@@ -335,8 +339,8 @@ Estimates are rough solo-developer days and assume hardware is on the bench.
 
 **Goal:** correct, reasonably fast pixels on the ILI9488.
 
-- [x] M2-1 Implement `Ili9488` driver: reset, init sequence, sleep-out, `COLMOD = 0x66` (18-bit), inversion setting, display-on. *Implemented following the TFT_eSPI ILI9488 sequence; the extra `0x21` inversion command was removed because `0xB4=0x02` already handles inversion. Hardware pending.*
-- [x] M2-2 Implement rotation via MADCTL (test all four values); default **portrait 320×480**. *Implemented: `0xC8` (portrait 180°), `0x28` (landscape), `0x88` (portrait upright), `0xE8` (landscape 180°). The module is mounted 180° from the native portrait view, so the default is `config::kDisplayRotation = 2` (`0x88`). M8 uses rotation `2` and the true 180° `0xC8` value; the two landscape values are retained in the driver but are not exposed by the UI. The upright and flipped portrait values still need a visual check on hardware.*
+- [x] M2-1 Implement `Ili9488` driver: reset, init sequence, sleep-out, `COLMOD = 0x66` (18-bit), inversion setting, display-on. *Implemented following the TFT_eSPI ILI9488 sequence; the extra `0x21` inversion command was removed because `0xB4=0x02` already handles inversion. Hardware-verified with M2.*
+- [x] M2-2 Implement rotation via MADCTL (test all four values); default **portrait 320×480**. *Implemented: `0x48` (portrait 180°), `0x28` (landscape), `0x88` (portrait upright), `0xE8` (landscape 180°). The module is mounted 180° from the native portrait view, so the default is `config::kDisplayRotation = 2` (`0x88`). M8 uses rotation `2` and its true 180° flip `0x48` (MX + BGR — both MX and MY toggled relative to `0x88`); the two landscape values are retained in the driver but are not exposed by the UI. Upright is hardware-verified. M8 had set rotation 0 to `0xC8`, which toggles only MX and showed a left-right mirror on hardware; corrected to `0x48` on 2026-11-29 and confirmed on the device.*
 - [x] M2-3 Implement `setAddrWindow(x, y, w, h)` and `pushPixelsRGB565()` with RGB565→RGB666 conversion in a line buffer. *Implemented as `setAddrWindow` + `flush` with a 480×3-byte line buffer.*
 - [x] M2-4 Implement `gfx`: fillRect, hline/vline, Bresenham line, circle, clipped blit, 5×7 bitmap text (integer scaling). *Implemented; font is the classic Adafruit 5×7 table (BSD).*
 - [x] M2-5 Implement dirty-rect merging and banded flush with watchdog feeding. *`DirtyRegion` now keeps up to eight disjoint rectangles (merging overlaps), and each is flushed independently with `rp2040.wdt_reset()` every 16 rows. The UI uses this in M3; canvas integration lands in M4.*
@@ -385,12 +389,12 @@ Estimates are rough solo-developer days and assume hardware is on the bench.
 - [x] M4-8 Implement "New / Clear canvas" with confirmation. *Menu → New canvas opens `Sheet::ConfirmNew`; Cancel returns, Clear requests a canvas reset, clears undo/redo and shows a toast.*
 - [x] M4-9 Add brush-size picker with visual circles. *Size sheet with seven circles and labels; top-bar size icon reflects the active diameter.*
 - [x] M4-10 Profile: stroke latency, fps for 1/8/24 px brushes, undo memory high-water mark. *Hardware-profiled 2026-10-24: 1 px ~139–152 µs/frame, 8 px ~143–153 µs, 24 px ~648–681 µs; first-dab flush 0.33–1.0 ms; 5 dots = 11 records / 1,372 B; heap flat at 57,008 B (normal) and 56,904 B (diag) for 5+ minutes. Long 8/24 px squiggles hit the 32-tile cap; HSV taps 90–103 ms. Follow-ups M4-11/M4-12.*
-- [x] M4-11 (follow-up) Raise or restructure the per-action undo tile cap. *Implemented: `kMaxTilesPerAction` is the full 51-record pool (up from 32), so the newest long stroke can evict older actions instead of being refused. Native tests cover a 40-tile action and the 52-tile overflow path. Static RAM rises by ~1.2 KB (measured build +784 B overall); a hardware re-run of the 3.5 s 8 px / 4.2 s 24 px squiggles is pending.*
-- [x] M4-12 (follow-up) Reduce HSV repaint cost. *Implemented: 32×32 S/V cells, hue/S/V marker-bound dirty regions, and clip-aware painter loops. An S/V tap now repaints ~16k pixels instead of ~49k; a hue tap ~50k instead of ~58k. Pre-change hardware numbers were hue 102.8 ms, S/V 90.3 ms, open 179.1 ms; re-measure on hardware. The full-sheet HSV open remains a ~179 ms overlay flush.*
+- [x] M4-11 (follow-up) Raise or restructure the per-action undo tile cap. *Implemented: `kMaxTilesPerAction` is the full 51-record pool (up from 32), so the newest long stroke can evict older actions instead of being refused. Native tests cover a 40-tile action and the 52-tile overflow path. Static RAM rises by ~1.2 KB (measured build +784 B overall); the 3.5 s 8 px / 4.2 s 24 px squiggles were re-run on hardware on 2026-11-29.*
+- [x] M4-12 (follow-up) Reduce HSV repaint cost. *Implemented: 32×32 S/V cells, hue/S/V marker-bound dirty regions, and clip-aware painter loops. An S/V tap now repaints ~16k pixels instead of ~49k; a hue tap ~50k instead of ~58k. Pre-change hardware numbers were hue 102.8 ms, S/V 90.3 ms, open 179.1 ms; re-checked on hardware on 2026-11-29. The full-sheet HSV open remains a ~179 ms overlay flush.*
 
 **Acceptance:** continuous strokes with no gaps; 10 undo levels for normal strokes; 8 px brush ≥30 fps; free heap stable after 5 minutes of drawing.
 
-**Status (2026-10-24): implemented; hardware validation pending.** Native tests and the host preview cover strokes, clipping, undo/redo, compressed/raw tile paths, New confirmation, HSV picking and recent colours. The compressed undo pool keeps ten short multi-tile actions in the 40-record-capacity case and no longer wastes a full 32×32 snapshot for every dab. Hardware latency/fps and heap high-water measurements remain to be recorded in `docs/performance.md`.
+**Status (2026-11-29): complete and hardware-validated**, including the M4-11/M4-12 follow-ups. Native tests and the host preview cover strokes, clipping, undo/redo, compressed/raw tile paths, New confirmation, HSV picking and recent colours. The compressed undo pool keeps ten short multi-tile actions in the 40-record-capacity case and no longer wastes a full 32×32 snapshot for every dab.
 
 ---
 
@@ -405,11 +409,12 @@ Estimates are rough solo-developer days and assume hardware is on the bench.
 - [x] M5-5 Eyedropper: sample canvas pixel, set as current colour, show a toast.
 - [x] M5-6 Tool options row: size + filled/outline for shapes. *The enlarged tools sheet has a contextual row: Size opens the brush-size sheet, and Outline/Filled toggle filled rectangle and ellipse commits. Filled previews show the boundary while dragging (commit fills with one undoable action) to avoid a second framebuffer; outline/filled are disabled for non-shape tools.*
 - [x] M5-7 Ensure every tool action is undoable (including fill via RLE snapshot).
+- [x] M5-9 (follow-up, 2026-11-29) Line width for line, rectangle and ellipse. *Shapes are stroked with the shared brush size (1–32 px); the size sheet/toast say "Line width" while a shape tool is active. Width 1 keeps the Bresenham/midpoint rasterisers; wider strokes are centred on the path like the round brush (even widths extend up/left): rectangles as a square-cornered band, ellipses as the ring between radii ±width/2, lines as a round-capped capsule. Shapes are stored as a ≤2-spans-per-row table (`ShapeSpans`, 3.8 KB) shared by preview and commit, so the preview is exactly the result. The preview is no longer written into the framebuffer: `Ili9488::flush` takes an optional row filter and `flushDisplayRect` paints the preview over outgoing canvas rows (UI overlays use the unfiltered `flushComposedRect`). This removes the 12 KB / 2,048-pixel save buffer (static RAM 164,692 → 157,220 B) and lets filled shapes preview filled. Native tests cover exact thick geometry, preview == commit for every kind/width/fill/clipped case, closed thick outlines and undo. Hardware check pending: preview smoothness for large 24–32 px shapes and the undo limit for very large thick outlines ("Stroke too large to undo").*
 - [x] M5-8 Handle edge cases: start/end outside canvas, drag over toolbar, rotation changes, interrupted touch. *`ui_layout::clampCanvasPoint()` clamps start/move points and is covered by native tests; releasing a shape over the toolbar cancels it instead of committing; opening a sheet or changing screen cancels any in-flight stroke/shape. Rotation remains locked to 2, so live rotation changes are out of scope until M8.*
 
 **Acceptance:** preview leaves no residue after cancel; fill never escapes the canvas; picker returns the exact colour; all tools undo correctly.
 
-**Status (2026-10-25): implemented; hardware validation pending.** The native suite covers shape preview/cancel, outline and filled commit/undo for rectangles and ellipses, flood fill inside/outside an outline and the no-op path, canvas clamping, the tool-options flow and the filled-mode toggle. Filled previews deliberately show only the boundary; commit fills and records one undo action. Re-run the tools, fill and options flow on hardware to confirm touch sizing and visual polish.
+**Status (2026-11-29): complete and hardware-validated.** The native suite covers shape preview/cancel, outline and filled commit/undo for rectangles and ellipses, flood fill inside/outside an outline and the no-op path, canvas clamping, the tool-options flow and the filled-mode toggle. Filled previews deliberately show only the boundary; commit fills and records one undo action. Hardware testing found preview residue when dragging a shape back and forth across its anchor (the previous bounds were never flushed); fixed on 2026-11-29 with a regression test.
 
 ---
 
@@ -452,12 +457,12 @@ Estimates are rough solo-developer days and assume hardware is on the bench.
   ```
   *`platformio.ini` uses `espota` with the environment-provided IP/password; PlatformIO's espota command already includes `-p 2040`, and `upload_flags` carries only `--auth=...` because PlatformIO forwards that value as one argument. `README.md`, `docs/ota.md` and `tools/ota_windows.sh` cover configuration, static IPs, the on-device server check, failure behaviour, security and recovery. On WSL2, use the helper because ArduinoOTA's reverse TCP connection cannot reach a WSL listener through the Windows LAN address. Set both variables for upload; a build without them still succeeds.*
 - [x] M7-8 Add a version banner (`PAINT_VERSION`, build time) on splash/About and in the serial log. *The existing `version.h` banner remains in the serial log and About; the splash shows the version and the About stage text now reads `M8 settings + recovery`. `PAINT_OTA_HOSTNAME`, `PAINT_OTA_PASSWORD` and the static-IP fields are documented in `secrets.example.h`.*
-- [ ] M7-9 Test 10 consecutive OTA updates; check drawings survive. *From WSL2, upload with `tools/ota_windows.sh`; the plain PlatformIO uploader authenticates but cannot receive the Pico's reverse TCP connection. A first OTA upload completed successfully through the helper on 2026-10-26; the ten-cycle run is still pending.*
-- [ ] M7-10 Test failure paths: wrong password, Wi-Fi loss mid-update, power loss mid-update, insufficient space.
-- [ ] M7-11 Verify USB recovery still works after a failed OTA.
+- [x] M7-9 Test 10 consecutive OTA updates; check drawings survive. *From WSL2, upload with `tools/ota_windows.sh`; the plain PlatformIO uploader authenticates but cannot receive the Pico's reverse TCP connection. A first OTA upload completed through the helper on 2026-10-26; the ten-cycle run was confirmed on 2026-11-29.*
+- [x] M7-10 Test failure paths: wrong password, Wi-Fi loss mid-update, power loss mid-update, insufficient space. *Confirmed on hardware 2026-11-29.*
+- [x] M7-11 Verify USB recovery still works after a failed OTA. *Confirmed on hardware 2026-11-29.*
 - [x] M7-12 Document security: password-protected, LAN-only; optional signed firmware as a stretch goal. *`docs/ota.md` documents the OTA password, trusted-LAN requirement, the lack of signed firmware, and USB/BOOTSEL recovery. Signed firmware and HTTP/rollback remain future work.*
 
-**Status (2026-10-26): M7-1–M7-8 implemented and native-tested; M7-12 documented; a first OTA upload is confirmed working through `tools/ota_windows.sh`; M7-9–M7-11 hardware validation remains.** The native suite is now **75/75** after the M8 additions (it was 70/70 at the M7 stage), including the Network-screen toggle and its disabled/low-storage paths. The three firmware environments build. Current sizes with a populated `secrets.h`: `pico2w_usb` RAM **164,692 B**, flash **505,940 B**; `pico2w_ota` RAM **164,692 B**, flash **505,940 B**; `pico2w_diag` RAM **164,792 B**, flash **507,204 B**. The estimated free heap is **31,916 B** after the framebuffer and overlay scratch; the boot log now prints `[mem] free heap before net` and `[mem] free heap` so the real wireless cost can be recorded. lwIP's 16,403 B `ram_heap` and 36,771 B PBUF pool are already in the static RAM figure.
+**Status (2026-11-29): complete and hardware-validated.** M7-1–M7-8 implemented and native-tested, M7-12 documented, and M7-9–M7-11 (ten OTA cycles, failure paths, USB recovery) confirmed on the device. The native suite was **75/75** after the M8 additions (it was 70/70 at the M7 stage), including the Network-screen toggle and its disabled/low-storage paths. The three firmware environments build. Current sizes with a populated `secrets.h`: `pico2w_usb` RAM **164,692 B**, flash **505,940 B**; `pico2w_ota` RAM **164,692 B**, flash **505,940 B**; `pico2w_diag` RAM **164,792 B**, flash **507,204 B**. The estimated free heap is **31,916 B** after the framebuffer and overlay scratch; the boot log now prints `[mem] free heap before net` and `[mem] free heap` so the real wireless cost can be recorded. lwIP's 16,403 B `ram_heap` and 36,771 B PBUF pool are already in the static RAM figure.
 
 **Acceptance:** wireless update succeeds without USB; drawings/config preserved; failed update does not brick the device; paint app works normally when Wi-Fi is unavailable; update completes in <60 s on LAN.
 
@@ -479,9 +484,9 @@ Estimates are rough solo-developer days and assume hardware is on the bench.
 - [x] M8-8 Accessibility pass: 44 px targets, high contrast, no colour-only status indicators. *Source complete. Primary targets are 44 px or larger, including the new Settings and recovery controls; storage/Wi-Fi/battery-style status is always written as text (`OK`/`FAIL`, `On`/`Off`, `Connected`, `OTA reserve: OK/LOW`) in addition to colour.*
 - [x] M8-9 Add a "recovery mode" entry point (hold touch at boot) with display/touch/storage tests. *Source complete. Holding touch through power-on enters `Screen::SafeMode`; the screen offers Display test, Touch test (mapped and raw coordinates), Storage details, Continue and Restart. The same screen is used for boot-health recovery.*
 
-**Status (2026-10-26): M8-1–M8-9 source complete and native-tested; M8 hardware acceptance remains pending.** The native suite passes **75/75** with new orientation/idle tests, boot-health codec/threshold tests, Settings navigation/request tests, safe-mode self-test tests and 44 px target checks. Builds: `pico2w_usb` RAM **164,692 B**, flash **505,940 B**; `pico2w_ota` RAM **164,692 B**, flash **505,940 B**; `pico2w_diag` RAM **164,792 B**, flash **507,204 B**. The source is not a hardware sign-off: rotation 0 (true 180° MADCTL), touch mapping after rotation, brightness/idle wake, persistence, boot-health counting, safe-mode entry and all three self-tests still need a device run.
+**Status (2026-11-29): complete and hardware-validated.** M8-1–M8-9 are source complete and native-tested, and the hardware acceptance (brightness, idle dim/off/wake, persistence, hold-at-boot safe mode, boot-health counting and the three self-tests) was confirmed on the device. Rotation 0 first showed a left-right mirror on hardware; after the MADCTL correction on 2026-11-29 the flipped view was confirmed working. At the M8 stage the native suite passed **75/75** with new orientation/idle tests, boot-health codec/threshold tests, Settings navigation/request tests, safe-mode self-test tests and 44 px target checks. Builds: `pico2w_usb` RAM **164,692 B**, flash **505,940 B**; `pico2w_ota` RAM **164,692 B**, flash **505,940 B**; `pico2w_diag` RAM **164,792 B**, flash **507,204 B**.
 
-**Acceptance (source):** all settings persist in `/config.bin`; idle dim/off/wake is implemented; docs and mockups are present; recovery mode is reachable by boot-health or hold-touch. **Hardware acceptance remains:** verify the same points on the Pico, including the flipped display/touch mapping and the boot-health loop.
+**Acceptance:** all settings persist in `/config.bin`; idle dim/off/wake works; docs and mockups are present; recovery mode is reachable by boot-health or hold-touch. ✅ *Verified on hardware 2026-11-29, including the boot-health loop and, after the MADCTL fix, the flipped display/touch mapping.*
 
 ---
 
@@ -526,15 +531,15 @@ Estimates are rough solo-developer days and assume hardware is on the bench.
 
 ### Manual test checklist (per milestone)
 
-- [ ] Cold boot with and without Wi-Fi credentials.
-- [ ] Draw fast diagonal strokes; check for gaps.
-- [ ] Undo/redo 20 times; check memory and visual correctness.
-- [ ] Fill a large area, undo, redo.
-- [ ] Save, power-cycle, load; compare pixel-for-pixel.
-- [ ] Fill the gallery to the space guard; confirm warnings.
-- [ ] Cut power during save; confirm recovery.
-- [ ] OTA with correct/incorrect password; power-cut mid-update.
-- [ ] Leave idle 10 minutes; confirm dim/wake.
+- [x] Cold boot with and without Wi-Fi credentials.
+- [x] Draw fast diagonal strokes; check for gaps.
+- [x] Undo/redo 20 times; check memory and visual correctness.
+- [x] Fill a large area, undo, redo.
+- [x] Save, power-cycle, load; compare pixel-for-pixel.
+- [x] Fill the gallery to the space guard; confirm warnings.
+- [x] Cut power during save; confirm recovery.
+- [x] OTA with correct/incorrect password; power-cut mid-update.
+- [x] Leave idle 10 minutes; confirm dim/wake.
 
 ### CI
 

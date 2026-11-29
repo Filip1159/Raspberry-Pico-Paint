@@ -1,5 +1,6 @@
 #include <unity.h>
 
+#include <cstdio>
 #include <cstring>
 
 #include "config.h"
@@ -341,17 +342,87 @@ static void test_shape_preview_cancel_leaves_no_residue() {
   ShapePreview preview;
   preview.update(canvas, ShapeKind::Line, {20, 100}, {200, 300}, kBlue);
   TEST_ASSERT_TRUE(preview.active());
-  TEST_ASSERT_TRUE(canvas.pixel(20, 100) != config::kPaperColor);
-  TEST_ASSERT_TRUE(canvas.pixel(200, 300) != config::kPaperColor);
+  TEST_ASSERT_TRUE(preview.covers(20, 100));
+  TEST_ASSERT_TRUE(preview.covers(200, 300));
 
   preview.update(canvas, ShapeKind::Rect, {20, 100}, {200, 300}, kBlue);
-  TEST_ASSERT_TRUE(canvas.pixel(20, 100) != config::kPaperColor);
-  TEST_ASSERT_EQUAL_HEX16(config::kPaperColor, canvas.pixel(110, 200));
+  TEST_ASSERT_TRUE(preview.covers(20, 100));
+  TEST_ASSERT_FALSE(preview.covers(110, 200));
+
+  // The preview is painted at flush time and never enters the framebuffer.
+  uint16_t row[320];
+  for (uint16_t& px : row) {
+    px = config::kPaperColor;
+  }
+  preview.overlayRow(100, 0, 320, row);
+  TEST_ASSERT_EQUAL_HEX16(kBlue, row[20]);
+  TEST_ASSERT_EQUAL_HEX16(kBlue, row[200]);
+  TEST_ASSERT_EQUAL_HEX16(config::kPaperColor, row[19]);
+  TEST_ASSERT_EQUAL_HEX16(config::kPaperColor, row[201]);
+  TEST_ASSERT_EQUAL_HEX16(config::kPaperColor, canvas.pixel(20, 100));
 
   preview.cancel(canvas);
   TEST_ASSERT_FALSE(preview.active());
+  TEST_ASSERT_FALSE(preview.covers(20, 100));
   for (int y = 96; y <= 304; ++y) {
     for (int x = 16; x <= 204; ++x) {
+      TEST_ASSERT_EQUAL_HEX16(config::kPaperColor, canvas.pixel(x, y));
+    }
+  }
+}
+
+static bool dirtyCovers(const Canvas& canvas, int x, int y) {
+  for (int i = 0; i < canvas.dirtyCount(); ++i) {
+    if (canvas.dirtyRect(i).contains(static_cast<int16_t>(x), static_cast<int16_t>(y))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Regression: swinging an ellipse from one side of the anchor to the other
+// restored the old pixels in the framebuffer but never flushed their area, so
+// the old outline stayed on the panel.
+static void test_shape_preview_flip_flushes_old_outline() {
+  Canvas canvas = testCanvas();
+  canvas.clear(config::kPaperColor);
+  canvas.clearDirty();
+
+  ShapePreview preview;
+  const Point anchor{160, 240};
+  const Point left{60, 300};
+  const Point right{260, 300};
+
+  for (int pass = 0; pass < 3; ++pass) {
+    const bool goRight = (pass % 2) == 1;
+    const Point from = goRight ? left : right;
+    const Point to = goRight ? right : left;
+    // On pass 0 there is no previous shape, so draw the opposite side first.
+    if (pass == 0) {
+      preview.update(canvas, ShapeKind::Ellipse, anchor, from, kBlue);
+    }
+    canvas.clearDirty();  // the previous frame was flushed
+    preview.update(canvas, ShapeKind::Ellipse, anchor, to, kBlue);
+
+    // The old outline's leftmost/rightmost point is re-flushed and no longer
+    // part of the preview; the new one is.
+    const int oldX = from.x;
+    TEST_ASSERT_EQUAL_HEX16(config::kPaperColor, canvas.pixel(oldX, 270));
+    TEST_ASSERT_TRUE(dirtyCovers(canvas, oldX, 270));
+    TEST_ASSERT_FALSE(preview.covers(oldX, 270));
+    TEST_ASSERT_TRUE(preview.covers(to.x, 270));
+    TEST_ASSERT_TRUE(dirtyCovers(canvas, to.x, 270));
+    // Nothing of the old ellipse remains on its side of the anchor.
+    for (int y = 236; y <= 304; ++y) {
+      for (int x = goRight ? 50 : 162; x <= (goRight ? 158 : 270); ++x) {
+        TEST_ASSERT_EQUAL_HEX16(config::kPaperColor, canvas.pixel(x, y));
+      }
+    }
+  }
+
+  preview.cancel(canvas);
+  for (int y = 236; y <= 304; ++y) {
+    for (int x = 50; x <= 270; ++x) {
       TEST_ASSERT_EQUAL_HEX16(config::kPaperColor, canvas.pixel(x, y));
     }
   }
@@ -365,14 +436,16 @@ static void test_shape_filled_commit_and_undo() {
   UndoStack undo;
   ShapePreview preview;
 
-  // Filled previews show only the boundary, so the interior stays untouched
-  // until commit and cancel never has a large region to restore.
+  // Filled previews show the filled shape, but only at flush time: the
+  // canvas stays untouched until commit.
   preview.update(canvas, ShapeKind::Rect, {40, 100}, {120, 160}, kBlue, true);
   TEST_ASSERT_TRUE(preview.active());
+  TEST_ASSERT_TRUE(preview.covers(80, 130));
+  TEST_ASSERT_TRUE(preview.covers(40, 130));
   TEST_ASSERT_EQUAL_HEX16(config::kPaperColor, canvas.pixel(80, 130));
-  TEST_ASSERT_EQUAL_HEX16(kBlue, canvas.pixel(40, 130));
-  preview.cancel(canvas);
   TEST_ASSERT_EQUAL_HEX16(config::kPaperColor, canvas.pixel(40, 130));
+  preview.cancel(canvas);
+  TEST_ASSERT_FALSE(preview.covers(80, 130));
 
   preview.commit(canvas, undo, ShapeKind::Rect, {40, 100}, {120, 160}, kBlue,
                  true);
@@ -466,6 +539,154 @@ static void test_shape_commit_rect_and_ellipse_undo() {
   TEST_ASSERT_EQUAL_HEX16(config::kPaperColor, canvas.pixel(80, 130));
   TEST_ASSERT_TRUE(undo.undo(canvas));
   TEST_ASSERT_EQUAL_HEX16(config::kPaperColor, canvas.pixel(40, 130));
+}
+
+static void test_shape_thick_geometry_and_undo() {
+  Canvas canvas = testCanvas();
+  canvas.clear(config::kPaperColor);
+  canvas.clearDirty();
+  UndoStack undo;
+  ShapePreview preview;
+  const uint16_t paper = config::kPaperColor;
+
+  // Horizontal 8 px line: centred like an 8 px brush dab (rows y-4..y+3) with
+  // round caps reaching 4 px past each endpoint.
+  preview.commit(canvas, undo, ShapeKind::Line, {40, 200}, {200, 200}, kBlue,
+                 false, 8);
+  TEST_ASSERT_TRUE(undo.commit());
+  TEST_ASSERT_EQUAL_HEX16(kBlue, canvas.pixel(120, 196));
+  TEST_ASSERT_EQUAL_HEX16(kBlue, canvas.pixel(120, 203));
+  TEST_ASSERT_EQUAL_HEX16(paper, canvas.pixel(120, 195));
+  TEST_ASSERT_EQUAL_HEX16(paper, canvas.pixel(120, 204));
+  TEST_ASSERT_EQUAL_HEX16(kBlue, canvas.pixel(36, 199));
+  TEST_ASSERT_EQUAL_HEX16(paper, canvas.pixel(35, 199));
+  TEST_ASSERT_EQUAL_HEX16(kBlue, canvas.pixel(203, 199));
+  TEST_ASSERT_EQUAL_HEX16(paper, canvas.pixel(204, 199));
+  TEST_ASSERT_TRUE(undo.undo(canvas));
+  TEST_ASSERT_EQUAL_HEX16(paper, canvas.pixel(120, 200));
+
+  // 4 px rectangle band around the box (40,100)-(120,160).
+  preview.commit(canvas, undo, ShapeKind::Rect, {40, 100}, {120, 160}, kBlue,
+                 false, 4);
+  TEST_ASSERT_TRUE(undo.commit());
+  TEST_ASSERT_EQUAL_HEX16(paper, canvas.pixel(37, 130));
+  TEST_ASSERT_EQUAL_HEX16(kBlue, canvas.pixel(38, 130));
+  TEST_ASSERT_EQUAL_HEX16(kBlue, canvas.pixel(41, 130));
+  TEST_ASSERT_EQUAL_HEX16(paper, canvas.pixel(42, 130));
+  TEST_ASSERT_EQUAL_HEX16(kBlue, canvas.pixel(121, 130));
+  TEST_ASSERT_EQUAL_HEX16(paper, canvas.pixel(122, 130));
+  TEST_ASSERT_EQUAL_HEX16(kBlue, canvas.pixel(80, 98));
+  TEST_ASSERT_EQUAL_HEX16(kBlue, canvas.pixel(80, 101));
+  TEST_ASSERT_EQUAL_HEX16(paper, canvas.pixel(80, 102));
+  TEST_ASSERT_EQUAL_HEX16(paper, canvas.pixel(80, 130));
+  TEST_ASSERT_TRUE(undo.undo(canvas));
+  TEST_ASSERT_EQUAL_HEX16(paper, canvas.pixel(38, 130));
+
+  // 8 px ellipse ring: 8 px thick at the sides and at the top.
+  preview.commit(canvas, undo, ShapeKind::Ellipse, {40, 100}, {120, 160}, kRed,
+                 false, 8);
+  TEST_ASSERT_TRUE(undo.commit());
+  TEST_ASSERT_EQUAL_HEX16(paper, canvas.pixel(35, 129));
+  TEST_ASSERT_EQUAL_HEX16(kRed, canvas.pixel(36, 129));
+  TEST_ASSERT_EQUAL_HEX16(kRed, canvas.pixel(43, 129));
+  TEST_ASSERT_EQUAL_HEX16(paper, canvas.pixel(44, 129));
+  TEST_ASSERT_EQUAL_HEX16(paper, canvas.pixel(80, 129));
+  TEST_ASSERT_EQUAL_HEX16(kRed, canvas.pixel(123, 129));
+  TEST_ASSERT_EQUAL_HEX16(paper, canvas.pixel(124, 129));
+  TEST_ASSERT_EQUAL_HEX16(paper, canvas.pixel(80, 95));
+  TEST_ASSERT_EQUAL_HEX16(kRed, canvas.pixel(80, 96));
+  TEST_ASSERT_EQUAL_HEX16(kRed, canvas.pixel(80, 103));
+  TEST_ASSERT_EQUAL_HEX16(paper, canvas.pixel(80, 104));
+  TEST_ASSERT_TRUE(undo.undo(canvas));
+  for (int y = 90; y <= 170; ++y) {
+    for (int x = 30; x <= 130; ++x) {
+      TEST_ASSERT_EQUAL_HEX16(paper, canvas.pixel(x, y));
+    }
+  }
+}
+
+// The preview must show exactly what commit paints, for every kind, width and
+// fill mode, including shapes clipped by the canvas edges.
+static void test_shape_preview_matches_commit_for_all_widths() {
+  const ShapeKind kinds[3] = {ShapeKind::Line, ShapeKind::Rect, ShapeKind::Ellipse};
+  const int widths[7] = {1, 2, 4, 8, 16, 24, 32};
+  const struct {
+    Point a;
+    Point b;
+  } boxes[4] = {
+      {{60, 120}, {250, 330}},   // ordinary
+      {{250, 330}, {61, 121}},   // reversed drag direction
+      {{-5, 40}, {330, 470}},    // clamped past every edge (clipped)
+      {{100, 200}, {100, 200}},  // a single tap
+  };
+
+  Canvas canvas = testCanvas();
+  for (const ShapeKind kind : kinds) {
+    for (const int width : widths) {
+      for (int filled = 0; filled < 2; ++filled) {
+        for (const auto& box : boxes) {
+          canvas.clear(config::kPaperColor);
+          canvas.clearDirty();
+          UndoStack undo;
+          ShapePreview preview;
+          preview.update(canvas, kind, box.a, box.b, kRed, filled != 0, width);
+          static bool expected[480][320];
+          for (int y = 0; y < 480; ++y) {
+            for (int x = 0; x < 320; ++x) {
+              expected[y][x] = preview.covers(x, y);
+            }
+          }
+          preview.commit(canvas, undo, kind, box.a, box.b, kRed, filled != 0,
+                         width);
+          undo.commit();
+          int painted = 0;
+          for (int y = 0; y < 480; ++y) {
+            for (int x = 0; x < 320; ++x) {
+              const bool inCanvas = ui_layout::kCanvas.contains(
+                  static_cast<int16_t>(x), static_cast<int16_t>(y));
+              if (!inCanvas) {
+                // Nothing is ever previewed over the top bar.
+                TEST_ASSERT_FALSE(expected[y][x]);
+                continue;
+              }
+              const bool isRed = canvas.pixel(x, y) == kRed;
+              if (isRed != expected[y][x]) {
+                char msg[96];
+                std::snprintf(msg, sizeof(msg),
+                              "kind=%d width=%d filled=%d at (%d,%d)",
+                              static_cast<int>(kind), width, filled, x, y);
+                TEST_FAIL_MESSAGE(msg);
+              }
+              painted += isRed ? 1 : 0;
+            }
+          }
+          TEST_ASSERT_TRUE(painted > 0);
+        }
+      }
+    }
+  }
+}
+
+// Thick outlines must be closed rings: a flood fill from inside stays inside.
+static void test_shape_thick_outlines_are_closed() {
+  const int widths[6] = {2, 4, 8, 16, 24, 32};
+  Canvas canvas = testCanvas();
+  const ShapeKind kinds[2] = {ShapeKind::Rect, ShapeKind::Ellipse};
+  for (const ShapeKind kind : kinds) {
+    for (const int width : widths) {
+      canvas.clear(config::kPaperColor);
+      UndoStack undo;
+      ShapePreview preview;
+      preview.commit(canvas, undo, kind, {60, 120}, {250, 400}, kBlue, false,
+                     width);
+      undo.commit();
+      TEST_ASSERT_EQUAL_HEX16(config::kPaperColor, canvas.pixel(155, 260));
+      floodFill(canvas, nullptr, {155, 260}, kRed);
+      TEST_ASSERT_EQUAL_HEX16(kRed, canvas.pixel(155, 260));
+      TEST_ASSERT_EQUAL_HEX16(config::kPaperColor, canvas.pixel(2, 50));
+      TEST_ASSERT_EQUAL_HEX16(config::kPaperColor, canvas.pixel(317, 477));
+    }
+  }
 }
 
 static void test_flood_fill_stays_inside_outline() {
@@ -2356,6 +2577,10 @@ int main(int, char**) {
   RUN_TEST(test_stroke_controller_eraser_and_cancel);
   RUN_TEST(test_undo_redo_round_trip);
   RUN_TEST(test_shape_preview_cancel_leaves_no_residue);
+  RUN_TEST(test_shape_preview_flip_flushes_old_outline);
+  RUN_TEST(test_shape_thick_geometry_and_undo);
+  RUN_TEST(test_shape_preview_matches_commit_for_all_widths);
+  RUN_TEST(test_shape_thick_outlines_are_closed);
   RUN_TEST(test_shape_filled_commit_and_undo);
   RUN_TEST(test_undo_long_action_tiles);
   RUN_TEST(test_shape_commit_rect_and_ellipse_undo);

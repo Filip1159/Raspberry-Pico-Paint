@@ -92,7 +92,23 @@ void printUndoUsage(const char* tag) {
 }
 #endif
 
+void shapePreviewRowFilter(void*, int y, int x, int w, uint16_t* row) {
+  gShape.overlayRow(y, x, w, row);
+}
+
+// Flushes framebuffer pixels to the panel. While a shape is being dragged its
+// preview is painted over the outgoing rows here; it is clipped to the canvas
+// and never stored in the framebuffer.
 void flushDisplayRect(const paint::Rect& rect) {
+  if (!rect.empty()) {
+    gDisplay.flush(rect, gFramebuffer, kFbWidth,
+                   gShape.active() ? shapePreviewRowFilter : nullptr);
+  }
+}
+
+// Flushes a band that already has an opaque UI overlay composed into it, so
+// the shape preview must not be drawn on top.
+void flushComposedRect(const paint::Rect& rect) {
   if (!rect.empty()) {
     gDisplay.flush(rect, gFramebuffer, kFbWidth);
   }
@@ -243,8 +259,8 @@ void autosaveIfDue(uint32_t now) {
   if (!gFilesystemReady || !gDocumentDirty || !gAutosave.pending()) {
     return;
   }
-  // A shape preview is painted straight into the canvas; wait until the drag
-  // ends so the rubber band is never captured in the autosave.
+  // The shape preview lives outside the framebuffer, but writing the file
+  // would stall an in-progress drag, so wait until the gesture ends.
   if (gShape.active() || gStroke.active() || !gAutosave.due(now)) {
     return;
   }
@@ -333,7 +349,7 @@ void presentOverlayRect(const paint::Rect& rect) {
                            static_cast<int16_t>(h)};
     const uint32_t start = micros();
     gUi.compose(gFramebuffer, kFbWidth, band);
-    flushDisplayRect(band);
+    flushComposedRect(band);
     const uint32_t elapsed = micros() - start;
 
     for (int row = 0; row < h; ++row) {
@@ -1422,11 +1438,11 @@ void loop() {
       gShapeKind = shapeKindFor(gUi.tool());
       gShapeStart = clampToCanvas({frame.x, frame.y});
       gShape.update(gCanvas, gShapeKind, gShapeStart, gShapeStart, gUi.color(),
-                    gUi.shapeFilled());
+                    gUi.shapeFilled(), gUi.brushSize());
     } else if (gShape.active() && frame.move) {
       gShape.update(gCanvas, gShapeKind, gShapeStart,
                     clampToCanvas({frame.x, frame.y}), gUi.color(),
-                    gUi.shapeFilled());
+                    gUi.shapeFilled(), gUi.brushSize());
     } else if (gShape.active() && frame.up) {
       // Releasing over the toolbar cancels, matching the "drag off-canvas to
       // cancel" rule; a release inside the canvas clamps to the edge.
@@ -1436,7 +1452,7 @@ void loop() {
       } else {
         gShape.commit(gCanvas, gUndo, gShapeKind, gShapeStart,
                       clampToCanvas({frame.x, frame.y}), gUi.color(),
-                      gUi.shapeFilled());
+                      gUi.shapeFilled(), gUi.brushSize());
         gUndo.commit();
         markDocumentDirty();
         finishUndoAction(now);
