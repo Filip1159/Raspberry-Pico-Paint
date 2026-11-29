@@ -69,6 +69,12 @@ Layers, zoom/pan, text tool, image import, SD card, cloud sync, PNG export over 
 - 2026-11-29: fixed the flipped-portrait rotation. Rotation 0 used MADCTL `0xC8` (MY + MX + BGR), which relative to the upright `0x88` flips only the column order, so the whole screen appeared mirrored left-right. It now uses `0x48` (MX + BGR), a true 180° flip that matches the full-flip touch mapping in `input/orientation.h`. Confirmed on hardware.
 - 2026-11-29: added line width for line/rectangle/ellipse (M5-9) and moved the shape preview out of the framebuffer into a flush-time row filter. Native suite **79/79**; `pico2w_usb` RAM **157,220 B**, flash **507,524 B**; `pico2w_diag` RAM **157,320 B**, flash **508,804 B**.
 
+- 2026-11-29: refactors, no intended behaviour change. (1) `main.cpp`: UI requests are handled by one `handle…()` function each behind a single `handleUiRequest()` switch, with shared `abortGesture()`, `replaceDocument()` and `saveCanvasTo()/loadCanvasFrom()` helpers; `loop()` shrank from ~570 to ~150 lines. (2) `Ui`: the 16 `take…Request()` flags became one ordered `UiRequest` queue (`takeRequest()`). (3) `src/ui/ui.cpp` (2,460 lines) split per area into `ui_*.cpp` plus `ui_draw.{h,cpp}`; the old "placeholder" update/draw functions became per-screen `updateSettings`/`drawSettings`/`drawStorage`/`drawAbout`, shared sub-screen chrome is `updateBackButton()`/`drawScreenHeader()`, and `drawSheet()` dispatches to one function per sheet. A host render of 33 screens/sheets/overlays is pixel-identical to the pre-split UI (only the About build-time line differs). Native suite **80/80**; confirmed working on hardware.
+- 2026-11-29: UI refactor batch, no intended behaviour change except one fix. (4) UI geometry moved from `ui.h` (745 → ~350 lines) to `ui/ui_layout.h`, the enums to `ui/ui_types.h`. (5) The 15 `pressed…_` flags became one `PressTracker` for screen buttons and one for the back button; `updateSettings` shrank from 161 to ~45 lines and the top bar, Network toggle and safe mode use the same tracker. **Fix:** safe-mode buttons now repaint their pressed state (before, a press never dirtied the button, so the highlight never appeared). (6) `activateSheetItem` (173 lines) dispatches to one `activate…Sheet()` per sheet, with `selectColor()`, `setHsvHue()`/`setHsvSaturationValue()` and a `MenuItem` enum. A host render of 96 screens/press states is pixel-identical, and the dirty areas and requests match, apart from the safe-mode fix. Native suite **82/82**; confirmed working on hardware.
+- 2026-11-29: `main.cpp` step 1, no intended behaviour change. `loop()` (303 lines) is now a 53-line list of steps: `serviceBackground()` (boot-health clear, idle/backlight, network, LED, heartbeat), `pollTouch()` + `logTouchFrame()`, `applyWakeGuard()`, `announceStartupProblems()`, `refreshOnScreenEntry()`, the request drain, `handleCanvasInput()` (one `handle…Input()` per tool), `presentCanvas()` and `presentUiDirty()`. `setup()` (166 lines) is a 26-line sequence of `init…()` steps, with `detectBootTouchHold()` and `checkAutosaveRecovery()` split out. The per-loop timers moved into the functions that own them. Firmware builds clean; confirmed working on hardware.
+- 2026-11-30: `main.cpp` step 2, no intended behaviour change. `main.cpp` (1,705 lines, 37 globals) split into `src/app/` modules — `system`, `presenter`, `drawing`, `document`, `requests`, `ota_ui`, `diag` — with a private `app/app.h` that groups the shared state by owning module; `main.cpp` keeps `setup()`/`loop()` (324 lines). Functions moved verbatim by script; the only edits are `recomposeScreen()` (replaces four compose + flush + clear copies), `gestureActive()`, `registerOtaCallbacks()`/`handlePendingOtaError()`, and dropping the unused `rectInside()`. Flash +1.2 KB from lost cross-file inlining; RAM unchanged. Confirmed working on hardware.
+- 2026-11-30: paint-core refactor, no intended behaviour change. `UndoStack` method bodies moved from `undo.h` (629 → 148 lines) to `src/paint/undo.cpp`, with the RLE helpers file-local; `commit()` (98 lines) is now a loop over `diffTileAgainstCanvas()` → `storeDelta()` → `publishAction()`, and `storeDelta()` no longer RLE-encodes tiles that already sit in a raw slot (the result was discarded). `floodFill` moved from `shapes.h` to `paint/fill.{h,cpp}`; the shape rasterisers and `ShapeSpans` stay inline because the preview runs per flushed row. A host benchmark over strokes, undo/redo, noisy commits and fills gives identical canvas/undo checksums; undo/redo is ~20% faster, strokes ~4% slower on the host (one call per dab). Native suite **82/82**; flash +168 B, RAM unchanged. Pending a device check.
+
 **Next action:** Flash `pico2w_usb` and try line width on the line/rectangle/ellipse tools (M5-9), including large 24–32 px shapes; then start M9. Record `[mem] free heap before net` / `[mem] free heap` from the serial log to close M2-8, then begin the M9 fuzzing, soak and power-cycle work and prepare the v1.0.0 release artifacts.
 
 ---
@@ -160,8 +166,8 @@ Still to verify on the bench:
 ### 5.1 Layers
 
 ```
-main.cpp
- └─ App            screen/state machine: splash → canvas → gallery → settings → OTA
+main.cpp + src/app/
+ └─ App            setup/loop, request handlers, presenter, document, drawing, OTA overlay
      ├─ UI         immediate-mode widgets, layout, icons, fonts, dirty regions
      ├─ Input      touch driver → calibration → filter → gesture/stroke events
      ├─ Paint      canvas, brush, tools, undo/redo, document model
@@ -183,7 +189,9 @@ Rule: `Paint`, `Storage` codecs, and geometry helpers must be **Arduino-free** s
 | `include/paint/canvas.h` | Framebuffer, pixel ops, dirty-rect accumulation |
 | `include/paint/brush.h` | Precomputed round brush masks, stroke interpolation |
 | `include/paint/tools.h` | Brush, eraser, line, rect, ellipse, fill, picker |
-| `include/paint/undo.h` | Tile snapshot ring + large-action RLE snapshots |
+| `include/paint/undo.h` + `src/paint/undo.cpp` | Tile-based XOR-delta undo/redo with RLE and raw record pools |
+| `include/paint/shapes.h` | Line/rect/ellipse rasterisers, `ShapeSpans`, flush-time `ShapePreview` (header-only: per-row hot path) |
+| `include/paint/fill.h` + `src/paint/fill.cpp` | Scanline flood fill with undo capture |
 | `include/paint/document.h` | Metadata, save/load orchestration |
 | `include/paint/codec_rle.h` | RLE encode/decode + CRC32 |
 | `include/storage/storage.h` | LittleFS mount, files, free space, atomic writes |
@@ -192,7 +200,13 @@ Rule: `Paint`, `Storage` codecs, and geometry helpers must be **Arduino-free** s
 | `include/storage/paint_files.h` | Gallery scan/sort and next-name allocation |
 | `include/storage/pnt_file.h` | Atomic `.pnt` save/load/validate |
 | `include/storage/boot_health.h` | 8-byte boot-health blob, CRC and threshold (header-only codec) |
-| `include/ui/ui.h` | Screens, widgets, hit testing, toasts, modals, Settings/recovery |
+| `include/ui/ui.h` | `Ui` class: screens, sheets, toasts, modals, Settings/recovery; `UiRequest` queue to main |
+| `include/ui/ui_types.h` | `Screen`, `Sheet` and `Tool` enums |
+| `include/ui/ui_layout.h` | All UI geometry: rectangles, hit tests, layout tables (constexpr) |
+| `include/ui/press_tracker.h` | Press → slide-off cancel → release-to-fire tracking for a row of buttons |
+| `src/ui/ui.cpp` | UI core: state, request queue, screen/sheet transitions, toast, OTA overlay, `update()`/`compose()` dispatch |
+| `src/ui/ui_<area>.cpp` | One file per area: `canvas`, `sheets`, `settings` (Settings/Storage/About), `gallery`, `network`, `recovery` (recovery prompt, safe mode, self-tests), `calibration` |
+| `src/ui/ui_draw.{h,cpp}` | Private colour scheme plus text/button/icon helpers shared by the UI files |
 | `include/ui/idle.h` | Idle dim/off/wake state machine |
 | `include/ui/font5x7.h` | 5×7 font table and glyph range |
 | `include/ui/icons.h` | Reserved 1-bit icon structure for the M8 icon set |
@@ -202,7 +216,15 @@ Rule: `Paint`, `Storage` codecs, and geometry helpers must be **Arduino-free** s
 | `include/display/ili9488.h` | SPI init, window, RGB666 expansion, flush |
 | `include/display/gfx.h` | Lines, rects, circles, text, clipping |
 | `include/net/net.h` | Wi-Fi state machine, ArduinoOTA lifecycle |
-| `src/main.cpp` | Setup + cooperative main loop |
+| `src/main.cpp` | `setup()` and the cooperative `loop()`: touch polling, LED/heartbeat, screen-entry refreshes |
+| `src/app/app.h` | Private interface between the app modules: shared state grouped by owning module |
+| `src/app/system.cpp` | Hardware bring-up, persistent settings, backlight, boot health |
+| `src/app/presenter.cpp` | Framebuffer composition, overlay bands, canvas/UI flushes |
+| `src/app/drawing.cpp` | Per-tool canvas input (brush, shapes, fill, picker) and undo bookkeeping |
+| `src/app/document.cpp` | Open document, `.pnt` save/load, autosave, gallery list, storage stats |
+| `src/app/requests.cpp` | One handler per `UiRequest` behind `handleUiRequest()` |
+| `src/app/ota_ui.cpp` | OTA callbacks, progress overlay, deferred error toast |
+| `src/app/diag.cpp` | `PAINT_DIAG` benchmarks and undo usage |
 
 ### 5.3 Memory budget (target, RP2350 has 520 KB SRAM)
 

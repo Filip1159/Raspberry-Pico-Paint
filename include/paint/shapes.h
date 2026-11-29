@@ -1,9 +1,9 @@
 #pragma once
 
-// Line, rectangle and ellipse outlines (1 px or thick), scanline flood fill,
-// and a flush-time rubber-band preview for dragged shapes. Header-only and
-// Arduino-free so the native tests exercise the same code that runs on the
-// Pico.
+// Line, rectangle and ellipse outlines (1 px or thick) and a flush-time
+// rubber-band preview for dragged shapes. Header-only and Arduino-free so the
+// native tests exercise the same code that runs on the Pico. Flood fill lives
+// in paint/fill.h.
 
 #include <cmath>
 #include <cstdint>
@@ -567,67 +567,5 @@ class ShapePreview {
   uint16_t color_ = 0;
   bool active_ = false;
 };
-
-// Scanline flood fill with exact RGB565 matching, clipped to the canvas. Every
-// span is captured in undo before it is written when undo is non-null. Returns
-// false if the seed stack overflowed; the part already filled stays painted.
-constexpr int kFloodStackSize = 1024;
-
-inline bool floodFill(Canvas& canvas, UndoStack* undo, Point seed, uint16_t color) {
-  if (!canvas.ready() || !canvas.bounds().contains(seed)) {
-    return false;
-  }
-  const uint16_t target = canvas.pixel(seed.x, seed.y);
-  if (target == color) {
-    return true;
-  }
-
-  static Point stack[kFloodStackSize];
-  const Rect bounds = canvas.bounds();
-  int top = 0;
-  stack[top++] = seed;
-
-  while (top > 0) {
-    const Point p = stack[--top];
-    if (canvas.pixel(p.x, p.y) != target) {
-      continue;
-    }
-
-    int left = p.x;
-    while (left > bounds.x && canvas.pixel(left - 1, p.y) == target) {
-      --left;
-    }
-    int right = p.x;
-    while (right < bounds.right() - 1 && canvas.pixel(right + 1, p.y) == target) {
-      ++right;
-    }
-
-    const Rect span{static_cast<int16_t>(left), p.y,
-                    static_cast<int16_t>(right - left + 1), 1};
-    if (undo) {
-      undo->captureRect(canvas, span);
-    }
-    canvas.fillRect(span, color);
-
-    for (int side = 0; side < 2; ++side) {
-      const int ny = p.y + (side == 0 ? -1 : 1);
-      if (ny < bounds.y || ny >= bounds.bottom()) {
-        continue;
-      }
-      bool inRun = false;
-      for (int x = left; x <= right; ++x) {
-        const bool match = canvas.pixel(x, ny) == target;
-        if (match && !inRun) {
-          if (top >= kFloodStackSize) {
-            return false;
-          }
-          stack[top++] = shape_detail::pt(x, ny);
-        }
-        inRun = match;
-      }
-    }
-  }
-  return true;
-}
 
 }  // namespace paint

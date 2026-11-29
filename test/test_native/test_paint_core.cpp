@@ -13,6 +13,7 @@
 #include "paint/codec_rle.h"
 #include "paint/color.h"
 #include "paint/crc32.h"
+#include "paint/fill.h"
 #include "paint/geometry.h"
 #include "paint/pnt.h"
 #include "paint/shapes.h"
@@ -25,6 +26,7 @@
 #include "storage/settings_codec.h"
 #include "ui/font5x7.h"
 #include "ui/idle.h"
+#include "ui/press_tracker.h"
 #include "ui/ui.h"
 
 using namespace paint;
@@ -933,6 +935,19 @@ static void test_ui_layout_new_sheets_and_recent_colors() {
   TEST_ASSERT_EQUAL_INT(-1, ui_layout::hitPaletteRecent({123, 280}));
 }
 
+// Asserts that the next pending UI request is `kind` and returns it.
+static UiRequest expectRequest(Ui& ui, UiRequestKind kind) {
+  UiRequest request;
+  TEST_ASSERT_TRUE_MESSAGE(ui.takeRequest(request), "expected a UI request");
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(kind), static_cast<int>(request.kind));
+  return request;
+}
+
+static void expectNoRequest(Ui& ui) {
+  UiRequest request;
+  TEST_ASSERT_FALSE_MESSAGE(ui.takeRequest(request), "unexpected UI request");
+}
+
 static void uiTap(Ui& ui, int x, int y, uint32_t nowMs) {
   TouchFrame down;
   down.pressed = true;
@@ -972,15 +987,15 @@ static void test_ui_new_canvas_confirmation_flow() {
   uiTap(ui, 87, 426, 1400);
   TEST_ASSERT_EQUAL_INT(static_cast<int>(Sheet::None),
                         static_cast<int>(ui.sheet()));
-  TEST_ASSERT_FALSE(ui.takeNewCanvasRequest());
+  expectNoRequest(ui);
 
   uiTap(ui, 280, 24, 1600);
   uiTap(ui, 160, 198, 1800);
   uiTap(ui, 233, 426, 2000);
   TEST_ASSERT_EQUAL_INT(static_cast<int>(Sheet::None),
                         static_cast<int>(ui.sheet()));
-  TEST_ASSERT_TRUE(ui.takeNewCanvasRequest());
-  TEST_ASSERT_FALSE(ui.takeNewCanvasRequest());
+  expectRequest(ui, UiRequestKind::NewCanvas);
+  expectNoRequest(ui);
 }
 
 static void uiLongPress(Ui& ui, int x, int y, uint32_t nowMs) {
@@ -1018,17 +1033,17 @@ static void test_ui_save_and_save_as_flow() {
   uiTap(ui, 160, 238, 1200);
   TEST_ASSERT_EQUAL_INT(static_cast<int>(Sheet::None),
                         static_cast<int>(ui.sheet()));
-  TEST_ASSERT_TRUE(ui.takeSaveAsRequest());
-  TEST_ASSERT_FALSE(ui.takeSaveAsRequest());
+  expectRequest(ui, UiRequestKind::SaveAs);
+  expectNoRequest(ui);
 
   ui.promptSaveAs("img0007.pnt");
   TEST_ASSERT_EQUAL_INT(static_cast<int>(Sheet::SaveAs),
                         static_cast<int>(ui.sheet()));
   uiTap(ui, 233, 426, 1400);
 
-  char name[kPaintFileNameSize];
-  TEST_ASSERT_TRUE(ui.takeSaveRequest(name, sizeof(name)));
-  TEST_ASSERT_EQUAL_STRING("img0007.pnt", name);
+  TEST_ASSERT_EQUAL_STRING("img0007.pnt",
+                           expectRequest(ui, UiRequestKind::Save).name);
+  expectNoRequest(ui);
   TEST_ASSERT_EQUAL_INT(static_cast<int>(Sheet::None),
                         static_cast<int>(ui.sheet()));
 
@@ -1036,14 +1051,14 @@ static void test_ui_save_and_save_as_flow() {
   ui.setDocument("img0007.pnt", false);
   uiTap(ui, 280, 24, 1600);
   uiTap(ui, 160, 238, 1800);
-  TEST_ASSERT_TRUE(ui.takeSaveRequest(name, sizeof(name)));
-  TEST_ASSERT_EQUAL_STRING("img0007.pnt", name);
-  TEST_ASSERT_FALSE(ui.takeSaveAsRequest());
+  TEST_ASSERT_EQUAL_STRING("img0007.pnt",
+                           expectRequest(ui, UiRequestKind::Save).name);
+  expectNoRequest(ui);
 
   // Save as always asks for a new name.
   uiTap(ui, 280, 24, 2000);
   uiTap(ui, 160, 278, 2200);
-  TEST_ASSERT_TRUE(ui.takeSaveAsRequest());
+  expectRequest(ui, UiRequestKind::SaveAs);
   TEST_ASSERT_EQUAL_INT(static_cast<int>(Sheet::None),
                         static_cast<int>(ui.sheet()));
 }
@@ -1071,15 +1086,15 @@ static void test_ui_gallery_load_delete_and_paging() {
   // A tap asks for confirmation before discarding the canvas.
   uiTap(ui, 85, 160, 1400);
   TEST_ASSERT_TRUE(ui.galleryDialogOpen());
-  TEST_ASSERT_FALSE(ui.takeLoadRequest(nullptr, 0));
+  expectNoRequest(ui);
   uiTap(ui, 87, 390, 1600);
   TEST_ASSERT_FALSE(ui.galleryDialogOpen());
 
   uiTap(ui, 85, 160, 1800);
   uiTap(ui, 233, 390, 2000);
-  char name[kPaintFileNameSize];
-  TEST_ASSERT_TRUE(ui.takeLoadRequest(name, sizeof(name)));
-  TEST_ASSERT_EQUAL_STRING("img0001.pnt", name);
+  TEST_ASSERT_EQUAL_STRING("img0001.pnt",
+                           expectRequest(ui, UiRequestKind::Load).name);
+  expectNoRequest(ui);
   TEST_ASSERT_FALSE(ui.galleryDialogOpen());
 
   // Long press opens the destructive confirmation; cancel keeps the file.
@@ -1087,12 +1102,13 @@ static void test_ui_gallery_load_delete_and_paging() {
   TEST_ASSERT_TRUE(ui.galleryDialogOpen());
   uiTap(ui, 87, 390, 3000);
   TEST_ASSERT_FALSE(ui.galleryDialogOpen());
-  TEST_ASSERT_FALSE(ui.takeDeleteRequest(name, sizeof(name)));
+  expectNoRequest(ui);
 
   uiLongPress(ui, 235, 160, 3200);
   uiTap(ui, 233, 390, 4000);
-  TEST_ASSERT_TRUE(ui.takeDeleteRequest(name, sizeof(name)));
-  TEST_ASSERT_EQUAL_STRING("img0002.pnt", name);
+  TEST_ASSERT_EQUAL_STRING("img0002.pnt",
+                           expectRequest(ui, UiRequestKind::Delete).name);
+  expectNoRequest(ui);
 
   // Five files need two pages.
   uiTap(ui, 278, 454, 4200);
@@ -1153,7 +1169,7 @@ static void test_ui_network_screen_flow() {
   uiTap(ui, 160, 398, 1200);
   TEST_ASSERT_EQUAL_INT(static_cast<int>(Screen::Network),
                         static_cast<int>(ui.screen()));
-  TEST_ASSERT_FALSE(ui.takeNetworkToggleRequest());
+  expectNoRequest(ui);
 
   NetInfo info;
   info.enabled = true;
@@ -1165,7 +1181,7 @@ static void test_ui_network_screen_flow() {
         ui_layout::kNetworkToggleButton.y +
             ui_layout::kNetworkToggleButton.h / 2,
         1400);
-  TEST_ASSERT_FALSE(ui.takeNetworkToggleRequest());
+  expectNoRequest(ui);
 
   info.configured = true;
   info.state = NetState::Connected;
@@ -1184,8 +1200,8 @@ static void test_ui_network_screen_flow() {
         ui_layout::kNetworkToggleButton.y +
             ui_layout::kNetworkToggleButton.h / 2,
         1600);
-  TEST_ASSERT_TRUE(ui.takeNetworkToggleRequest());
-  TEST_ASSERT_FALSE(ui.takeNetworkToggleRequest());
+  expectRequest(ui, UiRequestKind::NetworkToggle);
+  expectNoRequest(ui);
 
   info.enabled = false;
   info.state = NetState::Offline;
@@ -1197,7 +1213,7 @@ static void test_ui_network_screen_flow() {
         ui_layout::kNetworkToggleButton.y +
             ui_layout::kNetworkToggleButton.h / 2,
         1800);
-  TEST_ASSERT_FALSE(ui.takeNetworkToggleRequest());
+  expectNoRequest(ui);
 
   ui.beginOta();
   TEST_ASSERT_TRUE(ui.otaActive());
@@ -1363,9 +1379,9 @@ static void test_ui_boot_recovery_prompt() {
   TEST_ASSERT_EQUAL_INT(static_cast<int>(Screen::Recovery),
                         static_cast<int>(restore.screen()));
   uiTap(restore, 87, 338, 1200);
-  TEST_ASSERT_TRUE(restore.takeRecoveryRestoreRequest());
-  TEST_ASSERT_FALSE(restore.takeRecoveryRestoreRequest());
-  TEST_ASSERT_FALSE(restore.takeRecoveryDiscardRequest());
+  expectRequest(restore, UiRequestKind::RecoveryRestore);
+  expectNoRequest(restore);
+  expectNoRequest(restore);
   restore.showCanvas();
   TEST_ASSERT_EQUAL_INT(static_cast<int>(Screen::Canvas),
                         static_cast<int>(restore.screen()));
@@ -1377,8 +1393,8 @@ static void test_ui_boot_recovery_prompt() {
   TEST_ASSERT_EQUAL_INT(static_cast<int>(Screen::Recovery),
                         static_cast<int>(discard.screen()));
   uiTap(discard, 233, 338, 1000);
-  TEST_ASSERT_TRUE(discard.takeRecoveryDiscardRequest());
-  TEST_ASSERT_FALSE(discard.takeRecoveryRestoreRequest());
+  expectRequest(discard, UiRequestKind::RecoveryDiscard);
+  expectNoRequest(discard);
   discard.showCanvas();
   TEST_ASSERT_EQUAL_INT(static_cast<int>(Screen::Canvas),
                         static_cast<int>(discard.screen()));
@@ -1505,23 +1521,48 @@ static void test_ui_tool_options_and_shape_fill() {
   TEST_ASSERT_FALSE(ui.shapeFilled());
 }
 
+// Requests queue in the order the user made them, and a recovery choice
+// cannot be made twice while main has not acted on the first one.
+static void test_ui_request_queue_order_and_recovery_guard() {
+  Ui ui;
+  ui.begin(0);
+  ui.update(TouchFrame{}, 900);
+  ui.setUndoRedoAvailable(true, true);
+  uiTap(ui, 184, 24, 1000);  // undo
+  uiTap(ui, 232, 24, 1200);  // redo
+  uiTap(ui, 184, 24, 1400);  // undo
+  expectRequest(ui, UiRequestKind::Undo);
+  expectRequest(ui, UiRequestKind::Redo);
+  expectRequest(ui, UiRequestKind::Undo);
+  expectNoRequest(ui);
+
+  Ui recovery;
+  recovery.begin(0);
+  recovery.setRecoveryAvailable(true);
+  recovery.update(TouchFrame{}, 900);
+  uiTap(recovery, 87, 338, 1000);   // Restore
+  uiTap(recovery, 233, 338, 1200);  // Discard, ignored while Restore pends
+  expectRequest(recovery, UiRequestKind::RecoveryRestore);
+  expectNoRequest(recovery);
+}
+
 static void test_ui_undo_requests_and_availability() {
   Ui ui;
   ui.begin(0);
   ui.update(TouchFrame{}, 900);
 
   uiTap(ui, 184, 24, 1000);
-  TEST_ASSERT_FALSE(ui.takeUndoRequest());
-  TEST_ASSERT_FALSE(ui.takeRedoRequest());
+  expectNoRequest(ui);
+  expectNoRequest(ui);
 
   ui.setUndoRedoAvailable(true, true);
   uiTap(ui, 184, 24, 1200);
-  TEST_ASSERT_TRUE(ui.takeUndoRequest());
-  TEST_ASSERT_FALSE(ui.takeUndoRequest());
+  expectRequest(ui, UiRequestKind::Undo);
+  expectNoRequest(ui);
 
   uiTap(ui, 232, 24, 1400);
-  TEST_ASSERT_TRUE(ui.takeRedoRequest());
-  TEST_ASSERT_FALSE(ui.takeRedoRequest());
+  expectRequest(ui, UiRequestKind::Redo);
+  expectNoRequest(ui);
 }
 
 static Calibration panelCalibration() {
@@ -2382,12 +2423,12 @@ static void test_ui_settings_controls_persist_requests() {
   TEST_ASSERT_TRUE(ui_layout::kSettingsWifiToggle.h >= 44);
 
   uiTap(ui, 160, ui_layout::kRotationButton.y + 22, 1400);
-  TEST_ASSERT_TRUE(ui.takeRotationToggleRequest());
-  TEST_ASSERT_FALSE(ui.takeRotationToggleRequest());
+  expectRequest(ui, UiRequestKind::RotationToggle);
+  expectNoRequest(ui);
   ui.setRotation(0);
   TEST_ASSERT_EQUAL_UINT8(0, ui.rotation());
   uiTap(ui, 160, ui_layout::kRotationButton.y + 22, 1500);
-  TEST_ASSERT_TRUE(ui.takeRotationToggleRequest());
+  expectRequest(ui, UiRequestKind::RotationToggle);
   ui.setRotation(2);
   TEST_ASSERT_EQUAL_UINT8(2, ui.rotation());
 
@@ -2395,23 +2436,23 @@ static void test_ui_settings_controls_persist_requests() {
   uiTap(ui, ui_layout::kBrightnessDownButton.x + 22,
         ui_layout::kBrightnessDownButton.y + 22, 1600);
   int8_t step = 0;
-  TEST_ASSERT_TRUE(ui.takeBrightnessStepRequest(step));
+  step = expectRequest(ui, UiRequestKind::BrightnessStep).step;
   TEST_ASSERT_EQUAL_INT8(-1, step);
-  TEST_ASSERT_FALSE(ui.takeBrightnessStepRequest(step));
+  expectNoRequest(ui);
   uiTap(ui, ui_layout::kBrightnessUpButton.x + 22,
         ui_layout::kBrightnessUpButton.y + 22, 1700);
-  TEST_ASSERT_TRUE(ui.takeBrightnessStepRequest(step));
+  step = expectRequest(ui, UiRequestKind::BrightnessStep).step;
   TEST_ASSERT_EQUAL_INT8(1, step);
 
   ui.setBrightness(config::kBrightnessLevels[0]);
   uiTap(ui, ui_layout::kBrightnessDownButton.x + 22,
         ui_layout::kBrightnessDownButton.y + 22, 1750);
-  TEST_ASSERT_FALSE(ui.takeBrightnessStepRequest(step));
+  expectNoRequest(ui);
   ui.setBrightness(
       config::kBrightnessLevels[config::kBrightnessLevelCount - 1]);
   uiTap(ui, ui_layout::kBrightnessUpButton.x + 22,
         ui_layout::kBrightnessUpButton.y + 22, 1760);
-  TEST_ASSERT_FALSE(ui.takeBrightnessStepRequest(step));
+  expectNoRequest(ui);
 
   NetInfo info;
   info.configured = true;
@@ -2419,15 +2460,15 @@ static void test_ui_settings_controls_persist_requests() {
   info.state = NetState::Connected;
   ui.setNetworkInfo(info);
   uiTap(ui, 160, ui_layout::kSettingsWifiToggle.y + 22, 1800);
-  TEST_ASSERT_TRUE(ui.takeNetworkToggleRequest());
-  TEST_ASSERT_FALSE(ui.takeNetworkToggleRequest());
+  expectRequest(ui, UiRequestKind::NetworkToggle);
+  expectNoRequest(ui);
 
   // Disabling an enabled link must stay possible when OTA storage is low.
   info.lowStorage = true;
   ui.setNetworkInfo(info);
   uiTap(ui, 160, ui_layout::kSettingsWifiToggle.y + 22, 1850);
-  TEST_ASSERT_TRUE(ui.takeNetworkToggleRequest());
-  TEST_ASSERT_FALSE(ui.takeNetworkToggleRequest());
+  expectRequest(ui, UiRequestKind::NetworkToggle);
+  expectNoRequest(ui);
 
   uiTap(ui, ui_layout::kAboutButton.x + 20,
         ui_layout::kAboutButton.y + 22, 1900);
@@ -2510,12 +2551,12 @@ static void test_ui_safe_mode_self_test_flow() {
 
   uiTap(ui, ui_layout::kSafeContinue.x + 20,
         ui_layout::kSafeContinue.y + 22, 1700);
-  TEST_ASSERT_TRUE(ui.takeSafeModeContinueRequest());
-  TEST_ASSERT_FALSE(ui.takeSafeModeContinueRequest());
+  expectRequest(ui, UiRequestKind::SafeModeContinue);
+  expectNoRequest(ui);
   uiTap(ui, ui_layout::kSafeReboot.x + 20,
         ui_layout::kSafeReboot.y + 22, 1800);
-  TEST_ASSERT_TRUE(ui.takeSafeModeRebootRequest());
-  TEST_ASSERT_FALSE(ui.takeSafeModeRebootRequest());
+  expectRequest(ui, UiRequestKind::SafeModeReboot);
+  expectNoRequest(ui);
 }
 
 static void test_ui_accessibility_primary_targets() {
@@ -2557,6 +2598,121 @@ static void test_ui_accessibility_primary_targets() {
     TEST_ASSERT_TRUE(ui_layout::paletteSwatchRect(i).w >= 44);
     TEST_ASSERT_TRUE(ui_layout::paletteSwatchRect(i).h >= 44);
   }
+}
+
+void test_press_tracker_arms_cancels_and_fires() {
+  const Rect buttons[2] = {{0, 0, 40, 40}, {50, 0, 40, 40}};
+  PressTracker press;
+  DirtyRegion dirty;
+  TouchFrame frame;
+
+  // Down on button 1 arms it and dirties only that button.
+  frame.down = true;
+  frame.x = 60;
+  frame.y = 10;
+  TEST_ASSERT_EQUAL(PressTracker::kNone, press.update(frame, buttons, 2, dirty));
+  TEST_ASSERT_TRUE(press.isPressed(1));
+  TEST_ASSERT_EQUAL(1, dirty.count());
+  TEST_ASSERT_EQUAL(50, dirty.rect(0).x);
+  dirty.reset();
+
+  // Release over the same button fires it once.
+  frame = TouchFrame{};
+  frame.up = true;
+  frame.x = 70;
+  frame.y = 20;
+  TEST_ASSERT_EQUAL(1, press.update(frame, buttons, 2, dirty));
+  TEST_ASSERT_TRUE(press.ended());
+  TEST_ASSERT_EQUAL(PressTracker::kNone, press.pressed());
+  TEST_ASSERT_EQUAL(1, dirty.count());
+  dirty.reset();
+
+  // Sliding off cancels and repaints; the later release does nothing.
+  frame = TouchFrame{};
+  frame.down = true;
+  frame.x = 10;
+  frame.y = 10;
+  press.update(frame, buttons, 2, dirty);
+  TEST_ASSERT_TRUE(press.isPressed(0));
+  dirty.reset();
+  frame = TouchFrame{};
+  frame.move = true;
+  frame.x = 45;
+  frame.y = 10;
+  press.update(frame, buttons, 2, dirty);
+  TEST_ASSERT_EQUAL(PressTracker::kNone, press.pressed());
+  TEST_ASSERT_EQUAL(1, dirty.count());
+  dirty.reset();
+  frame = TouchFrame{};
+  frame.up = true;
+  frame.x = 10;
+  frame.y = 10;
+  TEST_ASSERT_EQUAL(PressTracker::kNone, press.update(frame, buttons, 2, dirty));
+  TEST_ASSERT_FALSE(press.ended());
+  TEST_ASSERT_TRUE(dirty.empty());
+
+  // Release off the armed button ends the press without firing.
+  frame = TouchFrame{};
+  frame.down = true;
+  frame.x = 10;
+  frame.y = 10;
+  press.update(frame, buttons, 2, dirty);
+  frame = TouchFrame{};
+  frame.up = true;
+  frame.x = 60;
+  frame.y = 10;
+  TEST_ASSERT_EQUAL(PressTracker::kNone, press.update(frame, buttons, 2, dirty));
+  TEST_ASSERT_TRUE(press.ended());
+
+  // Down outside every button, or with count 0, never arms.
+  dirty.reset();
+  frame = TouchFrame{};
+  frame.down = true;
+  frame.x = 45;
+  frame.y = 60;
+  press.update(frame, buttons, 2, dirty);
+  TEST_ASSERT_EQUAL(PressTracker::kNone, press.pressed());
+  frame.x = 10;
+  frame.y = 10;
+  press.update(frame, buttons, 0, dirty);
+  TEST_ASSERT_EQUAL(PressTracker::kNone, press.pressed());
+  TEST_ASSERT_TRUE(dirty.empty());
+
+  // reset() drops an armed press so its release cannot fire.
+  press.update(frame, buttons, 2, dirty);
+  press.reset();
+  frame = TouchFrame{};
+  frame.up = true;
+  frame.x = 10;
+  frame.y = 10;
+  TEST_ASSERT_EQUAL(PressTracker::kNone, press.update(frame, buttons, 2, dirty));
+}
+
+void test_ui_safe_mode_press_repaints_button() {
+  Ui ui;
+  ui.begin(0);
+  ui.setSafeMode(true, true, true, true);
+  ui.update(TouchFrame{}, 900);
+  TEST_ASSERT_EQUAL(static_cast<int>(Screen::SafeMode), static_cast<int>(ui.screen()));
+  ui.clearDirty();
+
+  TouchFrame down;
+  down.pressed = true;
+  down.down = true;
+  down.x = ui_layout::kSafeReboot.x + 10;
+  down.y = ui_layout::kSafeReboot.y + 10;
+  ui.update(down, 1000);
+  TEST_ASSERT_EQUAL(1, ui.dirtyCount());
+  TEST_ASSERT_EQUAL(ui_layout::kSafeReboot.x, ui.dirtyRect(0).x);
+  TEST_ASSERT_EQUAL(ui_layout::kSafeReboot.y, ui.dirtyRect(0).y);
+  expectNoRequest(ui);
+
+  TouchFrame up;
+  up.up = true;
+  up.x = down.x;
+  up.y = down.y;
+  ui.update(up, 1040);
+  expectRequest(ui, UiRequestKind::SafeModeReboot);
 }
 
 int main(int, char**) {
@@ -2622,6 +2778,9 @@ int main(int, char**) {
   RUN_TEST(test_ui_hsv_tap_dirty_bounds);
   RUN_TEST(test_ui_tool_options_and_shape_fill);
   RUN_TEST(test_ui_undo_requests_and_availability);
+  RUN_TEST(test_ui_request_queue_order_and_recovery_guard);
+  RUN_TEST(test_press_tracker_arms_cancels_and_fires);
+  RUN_TEST(test_ui_safe_mode_press_repaints_button);
   RUN_TEST(test_crc32_known_vectors);
   RUN_TEST(test_crc32_incremental_matches_oneshot);
   RUN_TEST(test_rle_round_trip_runs_and_literals);
