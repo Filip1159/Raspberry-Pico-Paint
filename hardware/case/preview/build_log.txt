@@ -1,0 +1,14 @@
+outer size: 83.00 x 112.84 x 33.35 mm
+display connection: 19.56 mm of header + sockets on 20.0 mm standoffs (0.44 mm left in the pins)
+lid joint at z = 29.45 mm from the glass; USB centre y 35.89 z 12.25
+Pico pin tips -> tallest module-back parts: 3.00 mm
+holder -> tallest module-back parts: 0.50 mm
+M3 x 10 at front -> module standoffs: 7.55 mm clamped, 2.45 mm of thread engaged
+M3 x 10 at lid -> carrier -> standoffs (header end): 5.80 mm clamped, 4.20 mm of thread engaged
+M3 x 10 at lid -> standoffs (far end): 5.80 mm clamped, 4.20 mm of thread engaged
+M3 x 10 at holder -> support blocks: 1.50 mm clamped, 8.50 mm of thread engaged
+holder screw tip 0.95 mm behind the front plate's inner face
+lid pads: top 2.20 mm, bottom 3.80 mm, holder 0.30 mm
+Front: 83.00 x 112.84 x 31.35 mm, volume 34.9 cm3, solid=True
+Lid: 83.00 x 112.84 x 5.80 mm, volume 16.1 cm3, solid=True
+interference: none

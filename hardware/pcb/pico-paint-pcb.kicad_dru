@@ -1,0 +1,7 @@
+(version 1)
+
+# Pico GND pads sit in small pour pockets; one thermal spoke is enough
+# because the pads are also joined inside the Pico module.
+(rule "single spoke ok"
+	(condition "A.Type == 'Zone' || B.Type == 'Zone'")
+	(constraint min_resolved_spokes 1))

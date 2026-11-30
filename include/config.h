@@ -57,15 +57,35 @@ constexpr int kCanvasWidth = kScreenWidth;
 constexpr int kCanvasHeight = kScreenHeight - kTopBarHeight;  // 432
 
 // ---------------------------------------------------------------------------
+// Pin maps
+// ---------------------------------------------------------------------------
+// The default is the breadboard wiring in docs/wiring.md. The single-sided
+// carrier board in hardware/pcb needs a different assignment so its tracks
+// do not cross; build it with -DPAINT_PIN_MAP_PCB=1 (env:pico2w_pcb).
+// The display stays on SPI0 and touch on SPI1 in both maps.
+#ifndef PAINT_PIN_MAP_PCB
+#  define PAINT_PIN_MAP_PCB 0
+#endif
+
+// ---------------------------------------------------------------------------
 // Display (SPI0)
 // ---------------------------------------------------------------------------
 constexpr uint8_t kDisplaySpi = 0;
+#if PAINT_PIN_MAP_PCB
+constexpr uint8_t kDisplayCs = 16;
+constexpr uint8_t kDisplayDc = 18;
+constexpr uint8_t kDisplayRst = 17;
+constexpr uint8_t kDisplayMosi = 19;
+constexpr uint8_t kDisplaySck = 22;
+constexpr uint8_t kBacklightPin = 26;
+#else
 constexpr uint8_t kDisplayCs = 17;
 constexpr uint8_t kDisplayDc = 16;
 constexpr uint8_t kDisplayRst = 20;
 constexpr uint8_t kDisplayMosi = 19;
 constexpr uint8_t kDisplaySck = 18;
 constexpr uint8_t kBacklightPin = 21;
+#endif
 
 // 27 MHz was clean on the bench; 40 MHz is the M2 target. Fall back to
 // 27 MHz if the panel shows corruption with the current wiring.
@@ -79,11 +99,19 @@ constexpr uint8_t kDisplayRotation = 2;
 // Touch (SPI1) — HR2046, XPT2046-compatible
 // ---------------------------------------------------------------------------
 constexpr uint8_t kTouchSpi = 1;
+#if PAINT_PIN_MAP_PCB
+constexpr uint8_t kTouchSck = 14;
+constexpr uint8_t kTouchMosi = 11;
+constexpr uint8_t kTouchMiso = 8;
+constexpr uint8_t kTouchCs = 12;
+constexpr uint8_t kTouchIrq = 7;
+#else
 constexpr uint8_t kTouchSck = 10;
 constexpr uint8_t kTouchMosi = 11;
 constexpr uint8_t kTouchMiso = 12;
 constexpr uint8_t kTouchCs = 13;
 constexpr uint8_t kTouchIrq = 14;
+#endif
 constexpr uint32_t kTouchSpiHz = 2'000'000;
 
 // Gesture recognition. The touch driver already applies median + EMA

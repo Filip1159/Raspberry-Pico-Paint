@@ -1,0 +1,10 @@
+{
+  "autodeskProduct": "Fusion",
+  "type": "script",
+  "author": "Pico Paint",
+  "description": {
+    "": "Builds the Pico Paint enclosure (front tub + back lid) in the active design and exports STLs and previews to hardware/case."
+  },
+  "supportedOS": "windows|mac",
+  "editEnabled": true
+}

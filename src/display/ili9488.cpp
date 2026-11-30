@@ -34,7 +34,8 @@ bool Ili9488::begin() {
   digitalWrite(config::kBacklightPin, LOW);
 
   // The display is write-only. Do not leave SPI0 RX on its default GP16,
-  // because GP16 is used as the D/C pin. GP0 is an unused valid SPI0 RX pin.
+  // because GP16 is a control pin in both pin maps (D/C on the breadboard,
+  // CS on the PCB). GP0 is an unused valid SPI0 RX pin in both maps.
   SPI.setSCK(config::kDisplaySck);
   SPI.setTX(config::kDisplayMosi);
   SPI.setRX(0);

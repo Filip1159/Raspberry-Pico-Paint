@@ -1,0 +1,4 @@
+(fp_lib_table
+	(version 7)
+	(lib (name "pico_paint")(type "KiCad")(uri "${KIPRJMOD}/pico_paint.pretty")(options "")(descr "Pico Paint toner-transfer footprints"))
+)
