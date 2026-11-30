@@ -1,50 +1,62 @@
 # Wiring
 
-Confirmed module: **4.0" TFT SPI 480×320 V1.0** (`KMRTM40045-SPI`), ILI9488 display, **HR2046** touch controller (XPT2046-compatible), 14-pin 2.54 mm header, microSD slot (unused).
+The display module is a **4.0" TFT SPI 480×320 V1.0** (`KMRTM40045-SPI`):
+an ILI9488 display, an HR2046 touch controller (XPT2046-compatible) and a
+14-pin 2.54 mm header. Its microSD slot is not used.
 
-Photo: [`../20261023_225325.jpg`](../20261023_225325.jpg)
-
-## Header labels (top to bottom)
+Header pins, top to bottom:
 
 `T_IRQ, T_OUT, T_DIN, T_CS, T_CLK, SDO(MISO), LED, SCK, SDI, D/C, RESET, CS, GND, VCC`
 
-`T_OUT` is the touch controller's data-out (MISO).
+`T_OUT` is the touch controller's data output (MISO).
 
-## Pico 2 W pin map
+## Pin maps
 
-| Function | Pico GPIO | Module pin | Notes |
+There are two pin maps. The breadboard map is the default. The
+[carrier PCB](../hardware/pcb/README.md) uses its own map so that its
+single-sided tracks don't cross; build it with the `pico2w_pcb` environment.
+Both are defined in `include/config.h`.
+
+| Function | Module pin | Breadboard | Carrier PCB |
 |---|---|---|---|
-| Display VCC | 3V3 | VCC | 3.3 V logic; verify module regulator |
-| Display GND | GND | GND | Common ground, short return |
-| Display CS | GP17 | CS | SPI0 hardware CS |
-| Display DC | GP16 | D/C | Command/data |
-| Display RST | GP20 | RESET | Keep dedicated; can share board reset |
-| Display MOSI | GP19 | SDI | SPI0 TX |
-| Display SCK | GP18 | SCK | SPI0 SCK |
-| Display MISO | — | SDO(MISO) | **Not connected** |
-| Backlight | GP21 | LED | High-level control input; module has an onboard backlight transistor |
-| Touch SCK | GP10 | T_CLK | SPI1 SCK |
-| Touch MOSI | GP11 | T_DIN | SPI1 TX |
-| Touch MISO | GP12 | T_OUT | SPI1 RX; touch data out |
-| Touch CS | GP13 | T_CS | SPI1 CS |
-| Touch IRQ | GP14 | T_IRQ | Optional; polling is acceptable |
-| SD card | — | SD pins | Unused in v1 |
+| Power | VCC | 3V3 | 3V3 |
+| Ground | GND | GND | GND |
+| Display CS | CS | GP17 | GP16 |
+| Display D/C | D/C | GP16 | GP18 |
+| Display reset | RESET | GP20 | GP17 |
+| Display data | SDI | GP19 | GP19 |
+| Display clock | SCK | GP18 | GP22 |
+| Display MISO | SDO(MISO) | not connected | not connected |
+| Backlight | LED | GP21 | GP26 |
+| Touch clock | T_CLK | GP10 | GP14 |
+| Touch data in | T_DIN | GP11 | GP11 |
+| Touch data out | T_OUT | GP12 | GP8 |
+| Touch CS | T_CS | GP13 | GP12 |
+| Touch IRQ | T_IRQ | GP14 | GP7 |
 
-Reserved: GP23, GP24, GP25, GP29 (CYW43 Wi-Fi). GP26–GP28 are ADC pins.
+The display uses SPI0 and the touch controller SPI1. GP23, GP24, GP25 and GP29
+belong to the Pico W's wireless chip; don't use them.
 
 ## Why two SPI buses?
 
-The ILI9488's SDO/MISO output does not tri-state reliably when CS is high. Sharing MISO with the touch controller corrupts touch reads. The module exposes separate touch pins, so use **SPI0 for the display** and **SPI1 for touch**. Leave the display's SDO/MISO unconnected.
+The ILI9488 doesn't release its SDO/MISO line when it isn't selected, so
+sharing MISO with the touch controller corrupts the touch readings. The module
+has separate touch pins, so the display gets SPI0, the touch controller gets
+SPI1, and the display's SDO stays unconnected. The firmware never reads from
+the display.
 
 ## Power and backlight
 
-- Run the panel at 3.3 V. If the module has a 5 V regulator, still use 3.3 V logic.
-- Add 100 µF bulk + 100 nF decoupling near the display connector.
-- Power budget: display logic + backlight can draw 100–200 mA; Wi-Fi peaks add ~200 mA. Use a good USB source or a dedicated 5 V supply.
+- Run the module from the Pico's 3.3 V output.
+- Put 100 µF and 100 nF capacitors across VCC and GND near the display's
+  header.
+- Budget 100–200 mA for the display and backlight, plus up to ~200 mA in Wi-Fi
+  peaks.
 
-### Backlight control
-
-This 4.0" module family includes an onboard backlight control transistor (Q1 on this board). The `LED` pin is a **logic-level control input**, not raw LED power: high = on, low = off. Drive it directly from GP21; no external transistor is required.
+On this module the `LED` pin is a control input for an onboard backlight
+transistor, not the LED supply: high is on, low is off. Drive it from a GPIO
+through 1 kΩ, with 10 kΩ to GND so the backlight stays off while the Pico
+boots. The firmware dims it with PWM.
 
 ```
 Pico 2 W                         Module
@@ -56,17 +68,7 @@ GND ─────────────┴───────────�
 3V3 ──────────────────────────── VCC
 ```
 
-- The 1k series resistor is optional protection; the 10k pull-down keeps the backlight off while GP21 is floating during boot. If your board turns out to use an active-low `LED` input, remove the pull-down and invert the PWM duty in software.
-- PWM GP21 at 1–2 kHz for dimming. The onboard transistor switches the actual backlight current.
-- **Bench result (2026-10-24):** connecting `LED` to 3V3 through a 10k resistor lights the panel. That confirms a high-level control input and the onboard driver; no external BC547/MOSFET is needed. For controlled dimming, drive `LED` from GP21 through 1k with a 10k pull-down to GND instead of tying it permanently to 3V3.
-- **Verify first:** with `LED` open the backlight should be off; 3.3 V through 1k should turn it on. Measure the current into the `LED` pin: a few mA means it is a control input; ~100 mA means it is raw LED power.
-- If your board variant exposes raw LED power instead, use a logic-level MOSFET, not a BC547 (BC547 is only rated 100 mA continuous). Use a low-side N-MOSFET if `LED` is the cathode, or a high-side P-MOSFET if `LED` is the anode. A BC547 can only be used as a small gate driver for a P-MOSFET, not as the main switch.
-- Never drive a raw LED string directly from a GPIO; the GPIO cannot supply the backlight current.
-
-## Bring-up checklist
-
-- [ ] Measure 3.3 V at the module.
-- [x] Confirm `LED` is a control input: 10k to 3V3 lights the panel (2026-10-24). Total current not yet measured.
-- [x] Display shows colour bars with correct orientation (M2, rotation 2).
-- [x] Touch raw values respond across the whole panel (2026-10-24). The normal build prints debounced `[touch] down/up/tap/long-press` events while the UI is live; flash `pico2w_diag` for `move` and raw `[touch] raw=... z=... mapped=...` samples. The four calibration points map to `(0,0)`, `(319,0)`, `(0,479)` and `(319,479)` within about 1 px.
-- [ ] No component gets hot.
+To check your module: with `LED` open the backlight is off, and 3.3 V through
+1 kΩ turns it on while drawing only a few mA. If your variant draws ~100 mA
+there, the pin is the raw LED supply. In that case, switch it with a
+logic-level MOSFET, never straight from a GPIO.

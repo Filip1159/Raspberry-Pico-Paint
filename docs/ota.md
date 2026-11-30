@@ -12,10 +12,11 @@ cable after the first flash.
    arduino-pico OTA bootloader on reboot.
 4. The bootloader is power-fail safe: a complete, verified staged image is
    applied even if power is lost during the copy.
-5. The gallery and `/config.bin` survive because only the sketch partition is
-   updated.
+5. Drawings and settings survive, because only the firmware is replaced.
 
 The first flash **must** be over USB. Every later update can be wireless.
+For the carrier PCB, use `pico2w_pcb_ota` instead of `pico2w_ota` everywhere
+below.
 
 ## Configuration
 
@@ -49,10 +50,10 @@ The Wi-Fi state machine does not block painting:
 - if Wi-Fi is unavailable, all painting/storage features continue to work.
 
 The **Wi-Fi & OTA** screen shows the connection state, whether credentials are
-configured, the IP address, hostname/port, RSSI, OTA-server state, the 700 KB
-staging reserve, the last OTA error and an enable/disable toggle. The toggle is
-stored in `/config.bin` as `Settings.otaEnabled`. Disabling it turns the radio
-off and stops the OTA server.
+configured, the IP address, hostname and port, signal strength, the update
+server's state, the 700 KB storage reserve, the last OTA error and an on/off
+toggle. Turning it off switches the radio off and stops the update server; the
+choice is remembered.
 
 `upload_port` can be an IP address or `pico-paint.local` when mDNS works on
 your network. An IP is more reliable on Windows.
@@ -65,19 +66,12 @@ export PAINT_OTA_PASSWORD='use-a-real-password'
 pio run -e pico2w_ota -t upload
 ```
 
-PlatformIO already passes `-p 2040` because `ArduinoOTA` listens on 2040. The
-environment only supplies `--auth=...`: PlatformIO forwards the entire
-`upload_flags` value as **one** argument, so a second option in that line ends
-up inside the port value and `espota.py` fails before contacting the device. Use
-an OTA password without spaces.
+Use an OTA password without spaces. PlatformIO passes the whole `upload_flags`
+line as one argument, so it must contain only `--auth=...`.
 
 The device must show `OTA server: listening`. During an update it shows a
-progress overlay; on success it reboots automatically. `onProgress` repaints
-the overlay directly because `ArduinoOTA.handle()` blocks while the image is
-being received. The overlay is drawn over a preserved canvas layer, so a failed
-update returns to the drawing instead of a blank page. If the update starts
-during the splash or boot-recovery prompt, that screen stays underneath; a
-failed update keeps the recovery prompt available.
+progress bar over the drawing and reboots when the update is complete. A
+failed update returns to the drawing.
 
 ### Uploading from WSL2
 
@@ -116,12 +110,10 @@ open sheet and clears undo history. The autosave is validated on the next boot
 with the normal recovery prompt. A failed update does not erase the gallery or
 configuration.
 
-The **700 KB (716,800 B)** reserve is a free-space policy, not a hidden
-partition. The current firmware image is about 506 KB; the margin covers the
-staged image and filesystem overhead. Saves are still allowed below the reserve
-(with an `OTA low` warning) so unsaved art can be rescued. The OTA server is
-started only when the reserve is available, and `Update.begin()` performs the
-final check against the actual incoming image.
+The new firmware (about 510 KB) is staged in the same flash storage as the
+drawings, so the app keeps **700 KB** free for it. You can still save below
+that, with an `OTA low` warning, so a drawing is never lost. The update server
+starts only when the reserve is available.
 
 ## Security
 
@@ -129,9 +121,8 @@ final check against the actual incoming image.
   challenge-response authentication. Do not reuse an important password.
 - The device should be used on a trusted LAN; do not expose port 2040 to the
   internet.
-- The firmware image is **not signed** by default. A party that can reach the
-  OTA port and knows the password could install arbitrary firmware. Signed
-  firmware is a possible follow-up, not a current guarantee.
+- The firmware image is **not signed**. Anyone who can reach the OTA port and
+  knows the password can install any firmware.
 - Keep USB/BOOTSEL access reachable. A failed or interrupted OTA may require a
   USB flash, especially after a power cut or a corrupt staged image.
 
@@ -148,7 +139,7 @@ final check against the actual incoming image.
 | Auth OK, then `No response from device` at 0% | Uploader is in WSL2; use `tools/ota_windows.sh` so the Pico can reach the TCP port |
 | Device disappears after a failed update | Power-cycle; if it stays offline, reflash over USB in BOOTSEL mode |
 | Device boots old firmware | Update did not finish; check the serial log and free space |
-| Repeated recovery mode after updates | Run the recovery Display/Touch/Storage tests; Continue clears the boot-health counter, Restart reboots normally. If storage fails, reflash over USB. |
+| Repeated recovery mode after updates | Run the recovery Display, Touch and Storage tests. If storage fails, reflash over USB. |
 | Bricked after a failed update | Hold touch at power-on for recovery mode. If it does not respond, flash over USB in BOOTSEL mode; the bootloader should recover first. |
 
 ## PlatformIO environment
@@ -165,20 +156,3 @@ upload_flags = --auth=${sysenv.PAINT_OTA_PASSWORD}
 `PAINT_OTA_IP` and `PAINT_OTA_PASSWORD` only when uploading. PlatformIO may
 print an espota `upload_port` error line during a plain build when
 `PAINT_OTA_IP` is unset; the build itself still succeeds.
-
-## Validation status
-
-The source implementation and native tests are complete. The security notes
-above close M7-12. A first OTA upload has been confirmed working through
-`tools/ota_windows.sh`; the following hardware runs remain (M7-9–M7-11):
-
-- ten consecutive OTA updates, with a drawing restored after each boot;
-- wrong-password, Wi-Fi-loss, power-loss and insufficient-space failures;
-- USB recovery after a deliberately failed update;
-- live free-heap, RSSI and display/SPI interaction measurements.
-
-## Future
-
-- Signed firmware (RSA-2048) via arduino-pico's signing support.
-- HTTP pull updates from a version manifest.
-- A/B rollback driven by the existing boot-health counter.

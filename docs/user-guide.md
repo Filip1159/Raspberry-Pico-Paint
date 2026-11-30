@@ -9,8 +9,8 @@ The illustrations in this guide are UI mockups, not photographs of the panel.
 
 ## Quick start
 
-1. Power the Pico over USB. The splash screen shows the palette mark, the
-   firmware version and **Hold to skip**.
+1. Switch the device on, or power the Pico over USB. The splash screen shows
+   the palette mark, the firmware version and **Hold to skip**.
 2. Wait for the splash to finish, or hold a finger on the screen to skip it.
    The canvas opens with white paper and the top bar visible.
 3. Draw with a finger or a soft stylus. The default tool is a brush with the
@@ -85,7 +85,7 @@ Open **Menu → Settings**.
 | **Rotation** | Switches between upright and 180°-flipped portrait. Tap the row to flip. Landscape is not supported. |
 | **Brightness** | Four steps: 25%, 50%, 75% and 100%. The value is saved immediately. |
 | **Wi-Fi & OTA** | Turns the wireless/OTA subsystem on or off. The choice is saved and applied immediately, then restored on boot. It is disabled when no credentials are configured or when storage is too low to enable OTA. |
-| **Calibrate** | Starts the four-corner touch calibration. Tap each crosshair firmly and the transform is saved to `/config.bin`. |
+| **Calibrate** | Starts the four-corner touch calibration: tap each crosshair firmly. The result is saved and used from then on. |
 | **Storage** | Opens storage details: mount status, total/used/free space, file count and the OTA reserve. |
 | **About** | Shows firmware, build and hardware information. |
 | **Wi-Fi info** | Opens the full Wi-Fi & OTA status screen. |
@@ -131,9 +131,8 @@ failed update returns to the canvas with a toast while keeping the drawing.
 Pico Paint can enter a small recovery/safe mode in two ways:
 
 1. **Hold a finger on the touch panel while powering on.**
-2. **Three consecutive boots that do not stay healthy for five seconds.** The
-   boot-health counter is kept in `/boot.health`; a normal boot clears it after
-   five seconds.
+2. **Three boots in a row that don't stay up for five seconds**, for example
+   after a crash loop.
 
 Recovery mode skips Wi-Fi and autosave so the device can be diagnosed without
 networking or background writes.
@@ -145,8 +144,8 @@ networking or background writes.
 | **Display test** | Shows full-width red, green, blue, yellow, white and black bands. Tap **Back** to return. |
 | **Touch test** | Draws a crosshair at the last touch and shows the mapped `x/y` and raw controller values. Tap **Back** to return. |
 | **Storage test** | Opens the normal storage details page. The back button returns to recovery mode. |
-| **Continue** | Continues to the canvas. The boot-health counter is cleared, but Wi-Fi and autosave stay off for the rest of this boot. |
-| **Restart** | Clears the boot-health counter and reboots normally. |
+| **Continue** | Continues to the canvas, with Wi-Fi and autosave off until the next restart. |
+| **Restart** | Reboots normally. |
 
 If the device is stuck in a boot loop, recovery mode lets you confirm that the
 display, touch panel and filesystem are responding before reflashing over USB.
@@ -166,14 +165,12 @@ display, touch panel and filesystem are responding before reflashing over USB.
 
 ## Building and flashing
 
-The repository README has the current PlatformIO environments and build
-commands. The short version:
+The [README](../README.md) lists all the build environments. The short
+version:
 
 ```bash
-pio run -e pico2w_usb                 # build USB/recovery image
-pio run -e pico2w_usb -t upload       # first flash over USB
-pio run -e pico2w_ota -t upload       # later updates over Wi-Fi
-pio test -e native                    # host unit tests
+pio run -e pico2w_usb -t upload       # first flash over USB (pico2w_pcb for the carrier board)
+pio run -e pico2w_ota -t upload       # later updates over Wi-Fi (pico2w_pcb_ota)
 ```
 
 For WSL2 OTA uploads, use `tools/ota_windows.sh` as described in

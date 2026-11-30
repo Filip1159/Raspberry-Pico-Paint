@@ -1,6 +1,6 @@
 #pragma once
 
-// .pnt file format v1 (Appendix A in BACKLOG.md).
+// .pnt file format v1.
 //
 // Layout (little-endian):
 //   0  magic "PNT1"          u32
