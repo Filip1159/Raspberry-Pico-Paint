@@ -44,7 +44,9 @@ Wi-Fi & OTA toggle is disabled.
 
 The Wi-Fi state machine does not block painting:
 
-- connect timeout: **10 s**;
+- connect timeout: **30 s** (a slow WPA2 handshake at the edge of the
+  router's range is retried by the driver; DHCP starts the moment the link
+  is keyed);
 - retry: every **30 s**;
 - after a disconnect it retries in the background;
 - if Wi-Fi is unavailable, all painting/storage features continue to work.
