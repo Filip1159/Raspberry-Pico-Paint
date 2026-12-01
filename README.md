@@ -22,6 +22,8 @@ firmware updates.
   a power cut.
 - **Settings:** flip the screen 180°, four brightness levels, touch
   calibration, and a backlight that dims and turns itself off when idle.
+- **Web gallery:** open the device's address in any browser on your Wi-Fi to
+  browse the drawings and download them as PNG files.
 - **Updates over Wi-Fi:** password-protected, and the drawings survive them.
 - **Recovery mode:** display, touch and storage self-tests when something goes
   wrong.

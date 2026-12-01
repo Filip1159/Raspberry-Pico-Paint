@@ -15,6 +15,7 @@
 #include "paint/crc32.h"
 #include "paint/fill.h"
 #include "paint/geometry.h"
+#include "paint/png.h"
 #include "paint/pnt.h"
 #include "paint/shapes.h"
 #include "paint/stroke.h"
@@ -2241,6 +2242,158 @@ static void test_pnt_thumbnail_matches_nearest_sample() {
                           actual[pnt::kThumbnailPixels - 1]);
 }
 
+// --- PNG writer ---------------------------------------------------------------
+
+struct PngCapture {
+  uint8_t data[8192];
+  size_t length = 0;
+  size_t failAfter = 0;  // 0 = never fail
+};
+
+static bool capturePng(void* context, const uint8_t* bytes, size_t length) {
+  PngCapture* capture = static_cast<PngCapture*>(context);
+  if (capture->failAfter != 0 && capture->length + length > capture->failAfter) {
+    return false;
+  }
+  if (capture->length + length > sizeof(capture->data)) {
+    return false;
+  }
+  std::memcpy(capture->data + capture->length, bytes, length);
+  capture->length += length;
+  return true;
+}
+
+static uint32_t readBe32(const uint8_t* p) {
+  return (static_cast<uint32_t>(p[0]) << 24) | (static_cast<uint32_t>(p[1]) << 16) |
+         (static_cast<uint32_t>(p[2]) << 8) | p[3];
+}
+
+// Independent reference for the expected RGB888 values.
+static uint8_t refExpand5(uint16_t v) { return static_cast<uint8_t>((v << 3) | (v >> 2)); }
+static uint8_t refExpand6(uint16_t v) { return static_cast<uint8_t>((v << 2) | (v >> 4)); }
+
+// Decodes the writer's output (stored deflate blocks only) and checks every
+// structural field, both checksums and every pixel against `pixels`.
+static void checkPng(const PngCapture& png, const uint16_t* pixels, uint16_t width,
+                     uint16_t height) {
+  const uint8_t* p = png.data;
+  TEST_ASSERT_EQUAL_UINT32(png::encodedSize(width, height), png.length);
+  static const uint8_t kSig[8] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
+  TEST_ASSERT_EQUAL_MEMORY(kSig, p, 8);
+  p += 8;
+
+  TEST_ASSERT_EQUAL_UINT32(13, readBe32(p));
+  TEST_ASSERT_EQUAL_MEMORY("IHDR", p + 4, 4);
+  TEST_ASSERT_EQUAL_UINT32(width, readBe32(p + 8));
+  TEST_ASSERT_EQUAL_UINT32(height, readBe32(p + 12));
+  TEST_ASSERT_EQUAL_UINT8(8, p[16]);
+  TEST_ASSERT_EQUAL_UINT8(2, p[17]);
+  TEST_ASSERT_EQUAL_UINT32(crc32(p + 4, 17), readBe32(p + 21));
+  p += 25;
+
+  const uint32_t idatLength = readBe32(p);
+  TEST_ASSERT_EQUAL_MEMORY("IDAT", p + 4, 4);
+  TEST_ASSERT_EQUAL_UINT32(crc32(p + 4, 4 + idatLength), readBe32(p + 8 + idatLength));
+  const uint8_t* z = p + 8;
+  TEST_ASSERT_EQUAL_UINT8(0x78, z[0]);
+  TEST_ASSERT_EQUAL_UINT8(0x01, z[1]);
+  TEST_ASSERT_EQUAL_UINT32(0, ((z[0] << 8) | z[1]) % 31);  // zlib header check
+  z += 2;
+
+  uint32_t a = 1;
+  uint32_t b = 0;
+  const uint16_t rowLength = static_cast<uint16_t>(1 + width * 3);
+  for (uint16_t y = 0; y < height; ++y) {
+    TEST_ASSERT_EQUAL_UINT8(y + 1 == height ? 1 : 0, z[0]);
+    const uint16_t len = static_cast<uint16_t>(z[1] | (z[2] << 8));
+    const uint16_t nlen = static_cast<uint16_t>(z[3] | (z[4] << 8));
+    TEST_ASSERT_EQUAL_UINT16(rowLength, len);
+    TEST_ASSERT_EQUAL_UINT16(static_cast<uint16_t>(~rowLength), nlen);
+    z += 5;
+    for (uint16_t i = 0; i < rowLength; ++i) {
+      a = (a + z[i]) % 65521;
+      b = (b + a) % 65521;
+    }
+    TEST_ASSERT_EQUAL_UINT8(0, z[0]);  // filter: none
+    for (uint16_t x = 0; x < width; ++x) {
+      const uint16_t v = pixels[y * width + x];
+      const uint8_t* rgb = z + 1 + x * 3;
+      TEST_ASSERT_EQUAL_UINT8(refExpand5((v >> 11) & 0x1F), rgb[0]);
+      TEST_ASSERT_EQUAL_UINT8(refExpand6((v >> 5) & 0x3F), rgb[1]);
+      TEST_ASSERT_EQUAL_UINT8(refExpand5(v & 0x1F), rgb[2]);
+    }
+    z += rowLength;
+  }
+  TEST_ASSERT_EQUAL_UINT32((b << 16) | a, readBe32(z));
+  z += 4;
+  TEST_ASSERT_EQUAL_PTR(p + 8 + idatLength, z);
+
+  const uint8_t* iend = z + 4;
+  TEST_ASSERT_EQUAL_UINT32(0, readBe32(iend));
+  TEST_ASSERT_EQUAL_MEMORY("IEND", iend + 4, 4);
+  TEST_ASSERT_EQUAL_UINT32(crc32(iend + 4, 4), readBe32(iend + 8));
+  TEST_ASSERT_EQUAL_PTR(png.data + png.length, iend + 12);
+}
+
+static png::Writer gTestPng;
+
+static void test_png_writer_produces_valid_rgb_png() {
+  // Primary colours, white/black, and a 40 px wide image so rows span the
+  // writer's internal chunking and its 1 KB output buffer.
+  const uint16_t small[2 * 3] = {0xF800, 0x07E0, 0x001F, 0xFFFF, 0x0000, 0x8410};
+  static uint16_t wide[40 * 30];
+  for (int i = 0; i < 40 * 30; ++i) {
+    wide[i] = static_cast<uint16_t>(i * 2654435761u >> 16);
+  }
+
+  struct Case {
+    const uint16_t* pixels;
+    uint16_t width;
+    uint16_t height;
+  } cases[] = {{small, 3, 2}, {wide, 40, 30}};
+
+  for (const Case& c : cases) {
+    static PngCapture capture;
+    capture = PngCapture{};
+    TEST_ASSERT_TRUE(gTestPng.begin(c.width, c.height, capturePng, &capture));
+    for (uint16_t y = 0; y < c.height; ++y) {
+      TEST_ASSERT_TRUE(gTestPng.writeRow(c.pixels + y * c.width));
+    }
+    TEST_ASSERT_TRUE(gTestPng.finish());
+    checkPng(capture, c.pixels, c.width, c.height);
+  }
+}
+
+static void test_png_writer_rejects_misuse_and_write_errors() {
+  static PngCapture capture;
+  const uint16_t row[4] = {};
+
+  capture = PngCapture{};
+  TEST_ASSERT_FALSE(gTestPng.begin(0, 4, capturePng, &capture));
+  TEST_ASSERT_FALSE(gTestPng.begin(4, 4, nullptr, &capture));
+  TEST_ASSERT_EQUAL_UINT32(0, png::encodedSize(0, 4));
+
+  // Missing rows: finish() fails; extra rows are refused.
+  capture = PngCapture{};
+  TEST_ASSERT_TRUE(gTestPng.begin(4, 2, capturePng, &capture));
+  TEST_ASSERT_TRUE(gTestPng.writeRow(row));
+  TEST_ASSERT_FALSE(gTestPng.finish());
+  TEST_ASSERT_TRUE(gTestPng.begin(4, 1, capturePng, &capture));
+  TEST_ASSERT_TRUE(gTestPng.writeRow(row));
+  TEST_ASSERT_FALSE(gTestPng.writeRow(row));
+
+  // A failing sink aborts the image and every later call fails.
+  static uint16_t big[64 * 64];
+  capture = PngCapture{};
+  capture.failAfter = 1500;
+  bool ok = gTestPng.begin(64, 64, capturePng, &capture);
+  for (int y = 0; ok && y < 64; ++y) {
+    ok = gTestPng.writeRow(big + y * 64);
+  }
+  TEST_ASSERT_FALSE(ok && gTestPng.finish());
+  TEST_ASSERT_FALSE(gTestPng.finish());
+}
+
 static void test_pnt_rejects_corrupt_or_truncated_files() {
   constexpr size_t width = 64;
   constexpr size_t height = 48;
@@ -2791,6 +2944,8 @@ int main(int, char**) {
   RUN_TEST(test_pnt_worst_case_fits_buffer);
   RUN_TEST(test_pnt_thumbnail_matches_nearest_sample);
   RUN_TEST(test_pnt_rejects_corrupt_or_truncated_files);
+  RUN_TEST(test_png_writer_produces_valid_rgb_png);
+  RUN_TEST(test_png_writer_rejects_misuse_and_write_errors);
   RUN_TEST(test_pnt_decode_does_not_touch_destination_on_bad_crc);
   RUN_TEST(test_pnt_rejects_malformed_rle_with_valid_crc);
   RUN_TEST(test_pnt_encode_rejects_bad_arguments);

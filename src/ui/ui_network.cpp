@@ -17,7 +17,7 @@ namespace {
 bool sameNetInfo(const NetInfo& a, const NetInfo& b) {
   return a.state == b.state && a.enabled == b.enabled &&
          a.configured == b.configured && a.server == b.server &&
-         a.lowStorage == b.lowStorage && a.rssi == b.rssi &&
+         a.web == b.web && a.lowStorage == b.lowStorage && a.rssi == b.rssi &&
          a.progress == b.progress && a.error == b.error &&
          std::memcmp(a.ip, b.ip, sizeof(a.ip)) == 0;
 }
@@ -25,7 +25,7 @@ bool sameNetInfo(const NetInfo& a, const NetInfo& b) {
 bool sameNetworkStatus(const NetInfo& a, const NetInfo& b) {
   return a.state == b.state && a.enabled == b.enabled &&
          a.configured == b.configured && a.server == b.server &&
-         a.lowStorage == b.lowStorage && a.error == b.error &&
+         a.web == b.web && a.lowStorage == b.lowStorage && a.error == b.error &&
          std::memcmp(a.ip, b.ip, sizeof(a.ip)) == 0;
 }
 
@@ -180,6 +180,14 @@ void Ui::drawNetwork(uint16_t* fb, int fbWidth, const Rect& clip) {
         break;
     }
     gfx::drawText(fb, fbWidth, clip, {20, 284}, error, kDanger, 2);
+  }
+
+  if (info.web && info.hasIp()) {
+    gfx::drawText(fb, fbWidth, clip, {20, 316}, "Drawings in a browser:", kTextDim, 2);
+    std::snprintf(buffer, sizeof(buffer), "http://%u.%u.%u.%u",
+                  static_cast<unsigned>(info.ip[0]), static_cast<unsigned>(info.ip[1]),
+                  static_cast<unsigned>(info.ip[2]), static_cast<unsigned>(info.ip[3]));
+    gfx::drawText(fb, fbWidth, clip, {20, 344}, buffer, kAccent, 2);
   }
 
   const bool canToggle = networkCanToggle();

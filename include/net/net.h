@@ -7,6 +7,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "net/gallery_server.h"
+
 namespace paint {
 
 enum class NetState : uint8_t {
@@ -31,6 +33,7 @@ struct NetInfo {
   bool enabled = false;
   bool configured = false;
   bool server = false;
+  bool web = false;  // drawing gallery at http://<ip>/
   bool lowStorage = false;
   uint8_t ip[4] = {};
   int32_t rssi = 0;
@@ -81,6 +84,7 @@ class Net {
   bool server_ = false;
   bool lowStorage_ = false;
   bool callbacksRegistered_ = false;
+  bool clockLogged_ = false;
   NetState state_ = NetState::Disabled;
   OtaError error_ = OtaError::None;
   uint8_t ip_[4] = {};
@@ -90,6 +94,7 @@ class Net {
   uint32_t connectStarted_ = 0;
   uint32_t nextAttempt_ = 0;
   uint32_t nextDetails_ = 0;
+  GalleryServer gallery_;
 
   void* context_ = nullptr;
   StartCallback start_ = nullptr;

@@ -112,7 +112,7 @@ open sheet and clears undo history. The autosave is validated on the next boot
 with the normal recovery prompt. A failed update does not erase the gallery or
 configuration.
 
-The new firmware (about 510 KB) is staged in the same flash storage as the
+The new firmware (about 540 KB) is staged in the same flash storage as the
 drawings, so the app keeps **700 KB** free for it. You can still save below
 that, with an `OTA low` warning, so a drawing is never lost. The update server
 starts only when the reserve is available.

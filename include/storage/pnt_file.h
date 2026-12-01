@@ -31,4 +31,15 @@ bool drawPntThumbnail(const char* path, uint16_t* fb, int fbWidth,
 // touching the canvas. Used to decide whether boot should offer recovery.
 bool isPntFileValid(const char* path);
 
+// Receives one decoded row (`width` RGB565 pixels). Returning false stops.
+using PntRowFn = bool (*)(void* context, uint16_t y, const uint16_t* row);
+
+// Decodes a canvas-sized drawing one row at a time, top to bottom, without a
+// canvas buffer. Checks the header and size but not the CRC: call
+// isPntFileValid() first. Returns false on any error or when `fn` stops.
+bool readPntRows(const char* path, PntRowFn fn, void* context);
+
+// Streams the embedded 64x86 thumbnail one row at a time.
+bool readPntThumbnailRows(const char* path, PntRowFn fn, void* context);
+
 }  // namespace paint

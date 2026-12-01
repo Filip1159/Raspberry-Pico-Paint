@@ -126,6 +126,31 @@ The Wi-Fi & OTA screen shows:
 The device stays usable offline. Enabling Wi-Fi never blocks painting, and a
 failed update returns to the canvas with a toast while keeping the drawing.
 
+### Downloading drawings
+
+While Wi-Fi is connected, the device also serves a small web gallery. The
+Wi-Fi & OTA screen shows its address under **Drawings in a browser**, for
+example `http://192.168.1.42`. Open it in a browser on the same network.
+
+- Every saved drawing is listed with a thumbnail, newest first, and the
+  time it was last saved, in your browser's time zone.
+- Tap a thumbnail to view the drawing larger; close the preview with the ×,
+  Esc or a tap outside it.
+- **PNG** downloads the drawing as an ordinary 320×432 image.
+- **.pnt** downloads the original file, as a backup.
+
+The device has no clock of its own: it sets its time from the internet
+(`pool.ntp.org`) when Wi-Fi connects. Drawings saved before that, or while
+offline, are listed without a time until they are saved again.
+
+The gallery is read-only: nothing can be changed or deleted from the browser,
+and there is no password, so anyone on your network can see the drawings. The
+autosave isn't listed; save the drawing first. The screen pauses for about a
+second while a drawing is being sent.
+
+Wi-Fi doesn't start while storage is below the 700 KB reserve, so the gallery
+isn't available then. Delete a drawing on the device to make room.
+
 ## Recovery mode
 
 Pico Paint can enter a small recovery/safe mode in two ways:
@@ -159,6 +184,7 @@ display, touch panel and filesystem are responding before reflashing over USB.
 | Touch feels upside down after changing rotation | The app flips calibration automatically; if it is still wrong, recalibrate in the current rotation. |
 | Screen is dark | Touch it to wake. After 5 minutes the backlight turns off; this is not a reset. |
 | Wi-Fi toggle is disabled | Add credentials in `include/secrets.h` and rebuild, or free space so at least 700 KB is available for OTA. |
+| Gallery page doesn't open | Wi-Fi & OTA must be on and connected, and the browser on the same network. Use the address from the Wi-Fi & OTA screen. |
 | OTA refuses to start | The storage reserve is low, the device is offline, or the OTA server is disabled. See [OTA updates](ota.md). |
 | Device loops at boot | Hold touch at power-on for recovery mode, then run the three self-tests. If storage still fails, reflash over USB in BOOTSEL mode. |
 | Device is completely unresponsive | Unplug it, hold BOOTSEL while reconnecting, and flash the USB build. Gallery and settings normally survive a USB reflash. |

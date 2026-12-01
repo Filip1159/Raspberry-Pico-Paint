@@ -3,11 +3,13 @@
 #include <Arduino.h>
 #include <ArduinoOTA.h>
 #include <WiFi.h>
+#include <lwip/apps/sntp.h>
 #include <lwip/netif.h>
 #include <lwip_wrap.h>
 #include <pico/cyw43_arch.h>
 
 #include <cstring>
+#include <ctime>
 
 #include "config.h"
 #include "storage/storage.h"
@@ -46,6 +48,28 @@ void holdDhcpUntilLinkUp() {
   }
   LWIPMutex lock;
   netif_set_link_down(sta);
+}
+
+// Sets the clock so LittleFS can stamp saved drawings with a real time (shown
+// in the web gallery). lwIP resolves the names itself (SNTP_SERVER_DNS), so
+// unlike NTP.begin(name) nothing blocks on DNS. SNTP then re-syncs hourly.
+// arduino-pico's netif status callback already calls sntp_init() whenever
+// the address changes, but with no servers set, so it never syncs on its
+// own: always set the servers and restart it here.
+void startTimeSync() {
+  LWIPMutex lock;
+  sntp_stop();
+  sntp_setoperatingmode(SNTP_OPMODE_POLL);
+  sntp_setservername(0, "pool.ntp.org");
+  sntp_setservername(1, "time.google.com");
+  sntp_init();
+}
+
+void stopTimeSync() {
+  LWIPMutex lock;
+  if (sntp_enabled()) {
+    sntp_stop();
+  }
 }
 
 const char* joinFailureReason() {
@@ -155,6 +179,8 @@ void Net::setEnabled(bool enabled, size_t freeBytes) {
   if (!enabled) {
     enabled_ = false;
     stopServer();
+    gallery_.stop();
+    stopTimeSync();
     if (state_ != NetState::Disabled) {
       WiFi.disconnect();
       WiFi.mode(WIFI_OFF);
@@ -290,6 +316,7 @@ void Net::stopServer() {
 
 void Net::handleDisconnect(uint32_t nowMs) {
   stopServer();
+  gallery_.stop();
   state_ = NetState::Offline;
   nextAttempt_ = nowMs + kRetryIntervalMs;
   ip_[0] = ip_[1] = ip_[2] = ip_[3] = 0;
@@ -314,6 +341,18 @@ void Net::updateDetails(uint32_t nowMs) {
     ip_[i] = ip[i];
   }
   rssi_ = WiFi.RSSI();
+
+  if (!clockLogged_) {
+    const time_t now = time(nullptr);
+    if (now >= config::kMinValidUnixTime) {
+      clockLogged_ = true;
+      tm utc = {};
+      gmtime_r(&now, &utc);
+      Serial.printf("[net] clock set by SNTP: %04d-%02d-%02d %02d:%02d:%02d UTC\n",
+                    utc.tm_year + 1900, utc.tm_mon + 1, utc.tm_mday, utc.tm_hour,
+                    utc.tm_min, utc.tm_sec);
+    }
+  }
 }
 
 void Net::loop(uint32_t nowMs, size_t freeBytes) {
@@ -347,6 +386,7 @@ void Net::loop(uint32_t nowMs, size_t freeBytes) {
         state_ = NetState::Connected;
         error_ = OtaError::None;
         nextDetails_ = 0;
+        startTimeSync();
         updateDetails(nowMs);
         Serial.printf("[net] connected to \"%s\" in %lu ms\n",
                       config::kWifiSsid,
@@ -367,6 +407,10 @@ void Net::loop(uint32_t nowMs, size_t freeBytes) {
         break;
       }
       updateDetails(nowMs);
+      // The gallery is read-only, so it keeps running when storage is low:
+      // downloading drawings is how you make room again.
+      gallery_.start();
+      gallery_.handle(nowMs);
       if (lowStorage_) {
         stopServer();
         break;
@@ -402,6 +446,7 @@ NetInfo Net::info() const {
   result.enabled = enabled_;
   result.configured = configured_;
   result.server = server_;
+  result.web = gallery_.running();
   result.lowStorage = lowStorage_ || freeBytes_ < kOtaHeadroomBytes;
   std::memcpy(result.ip, ip_, sizeof(result.ip));
   result.rssi = rssi_;

@@ -151,27 +151,16 @@ class ByteReader {
   size_t position_ = 0;
 };
 
-// Walks one RLE stream. When pixels is non-null the pixels are written with
-// row stride; otherwise the stream is only validated. Returns true only when
-// all pixels are produced and the RLE region is consumed exactly.
-bool readRle(File& file, const pnt::Header& header, uint16_t* pixels, size_t stride) {
+// Walks one RLE stream. `run(value, length)` receives every run and literal
+// pixel in order; when `decode` is false the pixel values are skipped and only
+// the structure is checked. Returns true only when all pixels are produced and
+// the RLE region is consumed exactly.
+template <typename RunFn>
+bool walkRle(File& file, const pnt::Header& header, bool decode, RunFn run) {
   uint8_t buffer[kReadBufferBytes];
   ByteReader reader(file, header.rleLength, buffer, sizeof(buffer));
   const size_t total = static_cast<size_t>(header.width) * header.height;
   size_t written = 0;
-  size_t x = 0;
-  size_t y = 0;
-
-  auto emit = [&](uint16_t value) {
-    if (pixels) {
-      pixels[y * stride + x] = value;
-      if (++x == header.width) {
-        x = 0;
-        ++y;
-      }
-    }
-    ++written;
-  };
 
   while (written < total) {
     uint16_t token = 0;
@@ -185,29 +174,69 @@ bool readRle(File& file, const pnt::Header& header, uint16_t* pixels, size_t str
       if (length == 0 || length > total - written || !reader.readU16(value)) {
         return false;
       }
-      if (pixels) {
-        for (size_t i = 0; i < length; ++i) {
-          emit(value);
-        }
-      } else {
-        written += length;
+      if (decode && !run(value, length)) {
+        return false;
       }
+      written += length;
     } else {
       const size_t length = token;
       if (length == 0 || length > total - written) {
         return false;
       }
-      for (size_t i = 0; i < length; ++i) {
-        uint16_t value = 0;
-        if (!reader.readU16(value)) {
+      if (!decode) {
+        if (!reader.skip(length * 2)) {
           return false;
         }
-        emit(value);
+      } else {
+        for (size_t i = 0; i < length; ++i) {
+          uint16_t value = 0;
+          if (!reader.readU16(value) || !run(value, 1)) {
+            return false;
+          }
+        }
       }
+      written += length;
     }
   }
 
   return reader.exhausted();
+}
+
+// Decodes into `pixels` with row stride, or only validates when pixels is null.
+bool readRle(File& file, const pnt::Header& header, uint16_t* pixels, size_t stride) {
+  size_t x = 0;
+  size_t y = 0;
+  return walkRle(file, header, pixels != nullptr, [&](uint16_t value, size_t length) {
+    for (size_t i = 0; i < length; ++i) {
+      pixels[y * stride + x] = value;
+      if (++x == header.width) {
+        x = 0;
+        ++y;
+      }
+    }
+    return true;
+  });
+}
+
+// Opens a .pnt file and checks its header, canvas dimensions and size.
+bool openCanvasPnt(const char* path, File& file, pnt::Header& header) {
+  if (!path || !*path) {
+    return false;
+  }
+  file = LittleFS.open(path, "r");
+  if (!file) {
+    return false;
+  }
+  uint8_t headerBytes[pnt::kHeaderSize];
+  size_t expected = 0;
+  if (file.read(headerBytes, sizeof(headerBytes)) != static_cast<int>(sizeof(headerBytes)) ||
+      !pnt::decodeHeader(headerBytes, sizeof(headerBytes), header) ||
+      header.width != config::kCanvasWidth || header.height != config::kCanvasHeight ||
+      !expectedFileSize(header, expected) || file.size() != expected) {
+    file.close();
+    return false;
+  }
+  return true;
 }
 
 bool verifyPntFile(const char* path) {
@@ -317,6 +346,53 @@ bool loadPnt(const char* path, uint16_t* pixels, size_t stride, uint16_t width,
 
 bool isPntFileValid(const char* path) {
   return path && *path && verifyPntFile(path);
+}
+
+bool readPntRows(const char* path, PntRowFn fn, void* context) {
+  File file;
+  pnt::Header header;
+  if (!fn || !openCanvasPnt(path, file, header)) {
+    return false;
+  }
+
+  // Static: the row is 640 B and this runs on the loop stack.
+  static uint16_t row[config::kCanvasWidth];
+  size_t x = 0;
+  uint16_t y = 0;
+  const bool ok = walkRle(file, header, true, [&](uint16_t value, size_t length) {
+    for (size_t i = 0; i < length; ++i) {
+      row[x] = value;
+      if (++x == header.width) {
+        x = 0;
+        if (!fn(context, y++, row)) {
+          return false;
+        }
+      }
+    }
+    return true;
+  });
+  file.close();
+  return ok;
+}
+
+bool readPntThumbnailRows(const char* path, PntRowFn fn, void* context) {
+  File file;
+  pnt::Header header;
+  if (!fn || !openCanvasPnt(path, file, header) || !file.seek(header.thumbnailOffset)) {
+    file.close();
+    return false;
+  }
+
+  uint16_t row[pnt::kThumbnailWidth];
+  for (uint16_t y = 0; y < pnt::kThumbnailHeight; ++y) {
+    if (file.read(reinterpret_cast<uint8_t*>(row), sizeof(row)) != static_cast<int>(sizeof(row)) ||
+        !fn(context, y, row)) {
+      file.close();
+      return false;
+    }
+  }
+  file.close();
+  return true;
 }
 
 bool drawPntThumbnail(const char* path, uint16_t* fb, int fbWidth, const Rect& clip,

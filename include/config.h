@@ -162,5 +162,11 @@ constexpr const char* kStaticIp = PAINT_STATIC_IP;
 constexpr const char* kGateway = PAINT_GATEWAY;
 constexpr const char* kSubnet = PAINT_SUBNET;
 constexpr uint16_t kOtaPort = 2040;
+// Read-only drawing gallery for a web browser (net/gallery_server.h).
+constexpr uint16_t kWebPort = 80;
+// There is no RTC: time() counts from boot until SNTP sets the clock after
+// Wi-Fi connects. Anything earlier than this (2023-11-14) means "not synced",
+// so file times written before the sync are treated as unknown.
+constexpr int64_t kMinValidUnixTime = 1'700'000'000;
 
 }  // namespace paint::config

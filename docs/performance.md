@@ -16,8 +16,8 @@ pio device monitor -b 115200
 
 | Build (`pico2w_usb`) | Used | Of |
 |---|---:|---:|
-| Static RAM | 157,500 B | 524,288 B (30.0 %) |
-| Flash | 509,204 B | 2 MB sketch area (24.3 %) |
+| Static RAM | 162,588 B | 524,288 B (31.0 %) |
+| Flash | 536,448 B | 2 MB sketch area (25.6 %) |
 
 The static RAM includes a fixed ~64 KB undo pool and about 53 KB of Wi-Fi
 network buffers. At boot the app also allocates:
@@ -27,8 +27,8 @@ network buffers. At boot the app also allocates:
 | Framebuffer, 320×480 RGB565 | 307,200 |
 | Overlay band, 320×32 RGB565 | 20,480 |
 
-That leaves about **39 KB** of free heap
-(524,288 − 157,500 − 307,200 − 20,480 = 39,108 B), above the 24 KB the Wi-Fi
+That leaves about **34 KB** of free heap
+(524,288 − 162,588 − 307,200 − 20,480 = 34,020 B), above the 24 KB the Wi-Fi
 stack needs. The heap doesn't grow while you draw: the undo pool is fixed, and
 saving, loading and the gallery stream through buffers of a few hundred bytes.
 
@@ -94,6 +94,14 @@ far smaller than a full frame.
 
 Small controls respond well under 50 ms. Large sheets take longer because they
 cover most of the screen. SPI bandwidth, not the processor, is the limit.
+
+## Web gallery
+
+Drawings are converted to PNG while they are sent, one row at a time, with a
+1 KB output buffer. The PNG is uncompressed, so every drawing is the same
+417,375 bytes; that keeps the converter small and lets the browser show a
+progress bar. The serial log prints how long each download took
+(`[web] img0001.pnt as PNG in ... ms`).
 
 ## Targets
 
