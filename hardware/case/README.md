@@ -9,6 +9,10 @@ power switch is a slide switch in the side wall, with the same slot as the
 
 Outside size: 83.0 × 112.8 × 36.2 mm.
 
+The model is also on
+[MakerWorld](https://makerworld.com/en/models/3747302-raspberry-pico-paint#profileId-4311162),
+with a print profile.
+
 | Front | Back |
 |---|---|
 | ![front](preview/1_front.png) | ![back](preview/2_back.png) |
