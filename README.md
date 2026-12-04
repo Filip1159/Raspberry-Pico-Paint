@@ -32,6 +32,11 @@ firmware updates.
 - **Recovery mode:** display, touch and storage self-tests when something goes
   wrong.
 
+<p align="center">
+  <img src="img/web-gallery.png" width="640" alt="The web gallery in a browser: four drawings with PNG and .pnt download buttons">
+  <br><sub>The web gallery, served by the device over Wi-Fi.</sub>
+</p>
+
 ## Hardware
 
 | Part | |
@@ -97,5 +102,5 @@ include/, src/
 test/         unit tests (native)
 hardware/     carrier PCB (KiCad) and case (Fusion)
 docs/         documentation and UI mockups
-img/          photos of the built device
+img/          photos of the built device and a web gallery screenshot
 ```
