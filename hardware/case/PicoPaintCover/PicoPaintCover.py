@@ -5,6 +5,8 @@ Run from Fusion: Utilities > Scripts and Add-Ins > "+" (add from this computer)
 
 Writes next to this folder (hardware/case/):
   stl/front.stl, stl/lid.stl      print these
+  stl/spacer.stl                  print four
+  stl/pico-paint-case-all.stl     all of the above on one plate, in print orientation
   pico-paint-case.f3d             the whole design (parts + reference models)
   preview/*.png, preview/build_log.txt
 
@@ -18,6 +20,7 @@ Module data: LCDwiki MSP4021 outline drawing. Carrier data: hardware/pcb.
 
 import math
 import os
+import struct
 import traceback
 
 import adsk.core
@@ -49,10 +52,12 @@ HDR_PLASTIC = 2.56                       # male header spacer on the module back
 # tall for a carrier plugged straight onto the module, so a second 1x14 female
 # socket (or a stacking header) sits between J1 and the module's header.
 SOCKET_H = 8.50                 # J1, the J1 extension and the Pico sockets
-STANDOFF_FF_TOP = 20.0          # F-F, module -> carrier (H1/H2); sets the carrier height
-CONN_STACK = HDR_PLASTIC + 2 * SOCKET_H                # 19.56: header plastic + extension + J1
-CARRIER_TOP_Z = MOD_BACK_Z + STANDOFF_FF_TOP           # 25.65
-CARRIER_BACK_Z = CARRIER_TOP_Z + PCB_T                 # 27.25
+# Module PCB back -> carrier's component side, measured on the assembled stack
+# (the nominal 19.56 mm below came out at 23). Printed spacers at H1/H2 set it.
+CARRIER_GAP = 23.0
+CONN_STACK = HDR_PLASTIC + 2 * SOCKET_H                # 19.56: header plastic + extension + J1, nominal
+CARRIER_TOP_Z = MOD_BACK_Z + CARRIER_GAP               # 28.65
+CARRIER_BACK_Z = CARRIER_TOP_Z + PCB_T                 # 30.25
 CARRIER_H = 64.0
 CARRIER_HOLES = [(3.42, 3.00), (58.32, 3.00), (3.42, 61.00), (58.32, 61.00)]
 JOINTS = 1.5                    # solder joints / clipped legs on the copper side
@@ -64,16 +69,23 @@ PICO_HDR = 2.50                 # header plastic, resting on the socket
 PIN_TIP = 2.0                   # short pins sticking out of the Pico's component side
 MOD_PARTS_H = 3.0               # tallest parts on the module's back
 USB_Y = sum(PICO_ROWS) / 2      # 35.89
-PICO_BACK_Z = CARRIER_TOP_Z - SOCKET_H - PICO_HDR      # 14.65
-PICO_FRONT_Z = PICO_BACK_Z - 1.0                       # 13.65, component side (faces the display)
+PICO_BACK_Z = CARRIER_TOP_Z - SOCKET_H - PICO_HDR      # 17.65
+PICO_FRONT_Z = PICO_BACK_Z - 1.0                       # 16.65, component side (faces the display)
 USB_Z = PICO_FRONT_Z - 1.4                             # micro-USB centre
+
+# ---------------------------------------------------------------------------
+# Printed spacers (instead of bought standoffs): round tubes with an M3 pilot
+# hole right through; the M3 screws cut their own thread from both ends. All
+# four are the same, so the far pair is as long as the H1/H2 pair.
+# ---------------------------------------------------------------------------
+SPACER_L = CARRIER_GAP      # module -> carrier (H1/H2), and module -> lid pads (far end)
+SPACER_D = 6.0
+SPACER_PILOT_D = 2.8        # looser than PILOT_D: 2.6 printed too tight for the long, upright tubes
 
 # ---------------------------------------------------------------------------
 # Bought parts
 # ---------------------------------------------------------------------------
-STANDOFF_FF_BOTTOM = 20.0   # F-F, module's far holes -> lid
-STANDOFF_D = 5.5            # hex across flats
-HOLDER = (78.0, 21.0, 20.0)  # 1x18650 holder with cell: length (along x), width (y), height (z)
+HOLDER =(78.0, 21.0, 20.0)  # 1x18650 holder with cell: length (along x), width (y), height (z)
 # Slide switch, as in the Snake-EX2-AVR case: the switch body sits in a 6 x 12 mm
 # slot through a 10 mm deep sleeve, lever out of the side.
 SWITCH_SLOT = (6.0, 12.0)   # y, z
@@ -95,8 +107,8 @@ R_OUT = 3.0
 BOSS_D = 6.5
 SCREW_D = 3.3
 CSK_D = 6.8                 # M3 flat head (ISO 10642 head is up to 6.72)
-SCREW_L = 10.0              # every M3 screw is an M3 x 10 flat head
-PILOT_D = 2.6               # M3 screwed straight into the print
+SCREW_L = 12.0              # every M3 screw is an M3 x 12 flat head
+PILOT_D = 2.6               # M3 screwed straight into the print (case; spacers use SPACER_PILOT_D)
 WINDOW_MARGIN = 0.5         # window = visible area + this, all round
 WINDOW_CHAMFER = 0.8
 EDGE_FILLET = 1.0
@@ -111,7 +123,7 @@ FRONT_IN_Z = -FRONT_GAP
 # The holder lies across the case behind the module, past the carrier's end.
 # Depth: whichever needs more, the carrier stack or the holder behind the module.
 LID_IN_Z = max(CARRIER_BACK_Z + JOINTS + REAR_GAP,
-               MOD_BACK_Z + MOD_PARTS_H + HOLDER_GAP + HOLDER[2] + 0.3)       # 29.45
+               MOD_BACK_Z + MOD_PARTS_H + HOLDER_GAP + HOLDER[2] + 0.3)       # 32.25
 LID_OUT_Z = LID_IN_Z + LID_T
 HOLDER_Z0 = LID_IN_Z - 0.3 - HOLDER[2]                     # holder's module-side face
 HOLDER_X0 = MOD_W / 2 - HOLDER[0] / 2                      # -8.13
@@ -399,7 +411,7 @@ def build_lid(root):
     p.fillet(p.edges_where(on_face(LID_OUT_Z)), EDGE_FILLET, "lid outer edge")
     top, bottom = MOD_HOLES[:2], MOD_HOLES[2:]
     top_pad = LID_IN_Z - CARRIER_BACK_Z                     # lid screws through the carrier
-    bottom_pad = LID_IN_Z - (MOD_BACK_Z + STANDOFF_FF_BOTTOM)
+    bottom_pad = LID_IN_Z - (MOD_BACK_Z + SPACER_L)
     holder_pad = LID_IN_Z - (HOLDER_Z0 + HOLDER[2])
     log("lid pads: top %.2f mm, bottom %.2f mm, holder %.2f mm" % (top_pad, bottom_pad, holder_pad))
     if top_pad > 0.05:
@@ -419,6 +431,20 @@ def build_lid(root):
     f, w = on_face(LID_OUT_Z), inside(CELL_WIN)
     p.chamfer(p.edges_where(lambda bb: f(bb) and w(bb)), 0.6, "cell opening")
     p.countersunk_holes(MOD_HOLES, LID_OUT_Z, LID_T + max(top_pad, bottom_pad) + 0.5, False)
+    return p
+
+
+def build_spacers(root):
+    """Four printed spacers in place: H1/H2 (module -> carrier) and the far holes (module -> lid)."""
+    p = Part(root, "Spacers")
+    bodies = []
+    for i, pt in enumerate(MOD_HOLES):
+        p.body = None
+        p.cylinders([pt], SPACER_D, MOD_BACK_Z, MOD_BACK_Z + SPACER_L, NEW, name="spacer %d" % (i + 1))
+        p.cylinders([pt], SPACER_PILOT_D, MOD_BACK_Z - 1.0, MOD_BACK_Z + SPACER_L + 1.0, CUT)
+        bodies.append(p.body)
+    p.bodies = bodies
+    p.body = bodies[0]
     return p
 
 
@@ -480,9 +506,6 @@ def build_reference(root):
         bodies.append(pins[0])
     box("micro-USB", PICO_X[0] - 1.3, USB_Y - 4.0, PICO_X[0] + 4.4, USB_Y + 4.0, PICO_FRONT_Z - 2.6, PICO_FRONT_Z)
     cyl("C1 (max 8 mm)", [(58.25, 17.0)], 6.3, CARRIER_TOP_Z - 8.0, CARRIER_TOP_Z)
-    cyl("standoff F-F %g" % STANDOFF_FF_TOP, MOD_HOLES[:2], STANDOFF_D, MOD_BACK_Z, MOD_BACK_Z + STANDOFF_FF_TOP)
-    cyl("standoff F-F %g" % STANDOFF_FF_BOTTOM, MOD_HOLES[2:], STANDOFF_D, MOD_BACK_Z,
-        MOD_BACK_Z + STANDOFF_FF_BOTTOM)
     box("18650 holder", HOLDER_X0, HOLDER_Y0, HOLDER_X1, HOLDER_Y1, HOLDER_Z0, HOLDER_Z0 + HOLDER[2])
     sy, sz = SWITCH_SLOT[0] / 2 - 0.1, SWITCH_SLOT[1] / 2 - 0.1
     box("slide switch", OUTER[0], SWITCH_Y - sy, OUTER[0] + SWITCH_SLEEVE - 0.5, SWITCH_Y + sy,
@@ -540,6 +563,68 @@ def screenshot(app, name, eye, up=(0, 1, 0)):
         log("WARN screenshot failed:", name)
 
 
+PLATE_GAP = 10.0            # between parts on the print plate
+
+
+def _read_stl(path):
+    """Binary STL -> list of triangles, each three (x, y, z) vertices in mm."""
+    with open(path, "rb") as f:
+        data = f.read()
+    n = struct.unpack_from("<I", data, 80)[0]
+    tris = []
+    for i in range(n):
+        v = struct.unpack_from("<12f", data, 84 + 50 * i)
+        tris.append((v[3:6], v[6:9], v[9:12]))
+    return tris
+
+
+def write_plate():
+    """stl/pico-paint-case-all.stl: every printed part, in its print orientation, on one plate.
+
+    Built from the single-part STLs (Fusion world mm: the glass faces +z):
+      front    flipped (180 deg about x) so the screen face is on the plate;
+      lid      as it is: the outer side already faces down;
+      spacers  as they are, standing up, in a row in front of the lid.
+    """
+    stl = os.path.join(OUT, "stl")
+    front = [tuple((x, -y, -z) for x, y, z in t) for t in _read_stl(os.path.join(stl, "front.stl"))]
+    lid = _read_stl(os.path.join(stl, "lid.stl"))
+    spacer = _read_stl(os.path.join(stl, "spacer.stl"))
+
+    def bounds(tris):
+        pts = [p for t in tris for p in t]
+        return [min(p[k] for p in pts) for k in range(3)], [max(p[k] for p in pts) for k in range(3)]
+
+    def place(tris, x, y):
+        """Move tris so their bounding box starts at (x, y, 0)."""
+        lo, hi = bounds(tris)
+        dx, dy, dz = x - lo[0], y - lo[1], -lo[2]
+        return [tuple((p[0] + dx, p[1] + dy, p[2] + dz) for p in t) for t in tris], hi[0] - lo[0], hi[1] - lo[1]
+
+    out = []
+    placed, fw, fh = place(front, 0.0, 0.0)
+    out += placed
+    placed, lw, lh = place(lid, fw + PLATE_GAP, 0.0)
+    out += placed
+    sw = bounds(spacer)[1][0] - bounds(spacer)[0][0]
+    for i in range(4):
+        placed, _, _ = place(spacer, fw + PLATE_GAP + i * (sw + PLATE_GAP), lh + PLATE_GAP)
+        out += placed
+
+    path = os.path.join(stl, "pico-paint-case-all.stl")
+    with open(path, "wb") as f:
+        f.write(b"Pico Paint case: front, lid, 4 spacers".ljust(80, b" "))
+        f.write(struct.pack("<I", len(out)))
+        for a, b, c in out:
+            u = [b[k] - a[k] for k in range(3)]
+            v = [c[k] - a[k] for k in range(3)]
+            nx, ny, nz = u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]
+            ln = math.sqrt(nx * nx + ny * ny + nz * nz) or 1.0
+            f.write(struct.pack("<12fH", nx / ln, ny / ln, nz / ln, *a, *b, *c, 0))
+    lo, hi = bounds(out)
+    log("print plate: %s, %.1f x %.1f mm" % (os.path.basename(path), hi[0] - lo[0], hi[1] - lo[1]))
+
+
 def build(previews=True, exports=True):
     """Builds (or rebuilds) the case in the active design. Raises on failure; returns the log."""
     del log_lines[:]
@@ -559,43 +644,51 @@ def build(previews=True, exports=True):
     os.makedirs(os.path.join(OUT, "stl"), exist_ok=True)
 
     log("outer size: %.2f x %.2f x %.2f mm" % (OUTER[2] - OUTER[0], OUTER[3] - OUTER[1], LID_OUT_Z - FRONT_OUT_Z))
-    log("display connection: %.2f mm of header + sockets on %.1f mm standoffs (%.2f mm left in the pins)"
-        % (CONN_STACK, STANDOFF_FF_TOP, STANDOFF_FF_TOP - CONN_STACK))
+    log("display connection: carrier %.1f mm off the module on printed spacers (measured; nominal stack %.2f mm)"
+        % (CARRIER_GAP, CONN_STACK))
     log("lid joint at z = %.2f mm from the glass; USB centre y %.2f z %.2f" % (LID_IN_Z, USB_Y, USB_Z))
     log("Pico pin tips -> tallest module-back parts: %.2f mm"
         % ((PICO_FRONT_Z - PIN_TIP) - (MOD_BACK_Z + MOD_PARTS_H)))
     log("holder -> tallest module-back parts: %.2f mm" % (HOLDER_Z0 - (MOD_BACK_Z + MOD_PARTS_H)))
     grip = {
-        "front -> module standoffs": FRONT_T + FRONT_GAP + GLASS_T + PCB_T,
-        "lid -> carrier -> standoffs (header end)": LID_T + (LID_IN_Z - CARRIER_BACK_Z) + PCB_T,
-        "lid -> standoffs (far end)": LID_T + (LID_IN_Z - (MOD_BACK_Z + STANDOFF_FF_BOTTOM)),
+        "front -> module -> spacers": FRONT_T + FRONT_GAP + GLASS_T + PCB_T,
+        "lid -> carrier -> spacers (header end)": LID_T + (LID_IN_Z - CARRIER_BACK_Z) + PCB_T,
+        "lid -> spacers (far end)": LID_T + (LID_IN_Z - (MOD_BACK_Z + SPACER_L)),
         "holder -> support blocks": HOLDER_FLOOR,
     }
     for k, g in grip.items():
         log("M3 x %g at %s: %.2f mm clamped, %.2f mm of thread engaged" % (SCREW_L, k, g, SCREW_L - g))
-    tip = HOLDER_Z0 + HOLDER_FLOOR - SCREW_L
+    front_in = SCREW_L - grip["front -> module -> spacers"]
+    lid_in = SCREW_L - min(grip["lid -> carrier -> spacers (header end)"], grip["lid -> spacers (far end)"])
+    log("spacer %.1f mm: screw tips %.2f mm apart inside it" % (SPACER_L, SPACER_L - front_in - lid_in))
+    tip =HOLDER_Z0 + HOLDER_FLOOR - SCREW_L
     log("holder screw tip %.2f mm behind the front plate's inner face" % (tip - FRONT_IN_Z))
     try:
         front = build_front(root)
         lid = build_lid(root)
+        spacers = build_spacers(root)
         ref = build_reference(root)
     finally:  # group even a failed build, so the next run removes it
         if tl.count - first > 1:
             tl.timelineGroups.add(first, tl.count - 1).name = GROUP
-    for p in (front, lid):
+    for p in (front, lid, spacers):
         b = p.body
         log("%s: %s, volume %.1f cm3, solid=%s" % (p.name, bbox_mm(b), b.volume, b.isSolid))
-    check_interference(design, front.bodies + lid.bodies + ref.bodies)
+    check_interference(design, front.bodies + lid.bodies + spacers.bodies + ref.bodies)
 
     if exports:
         em = design.exportManager
-        for p, fn in ((front, "front.stl"), (lid, "lid.stl")):
+        for p, fn in ((front, "front.stl"), (lid, "lid.stl"), (spacers, "spacer.stl")):
             try:
                 o = em.createSTLExportOptions(p.body, os.path.join(OUT, "stl", fn))
                 o.meshRefinement = adsk.fusion.MeshRefinementSettings.MeshRefinementHigh
                 em.execute(o)
             except Exception as e:
                 log("WARN STL export failed:", fn, e)
+        try:
+            write_plate()
+        except Exception as e:
+            log("WARN print plate failed:", e)
         try:
             em.execute(em.createFusionArchiveExportOptions(os.path.join(OUT, "pico-paint-case.f3d")))
         except Exception as e:
@@ -607,6 +700,7 @@ def build(previews=True, exports=True):
         lid.show(False)
         screenshot(app, "3_back_no_lid.png", (-20, 10, -40))
         ref.show(False)
+        spacers.show(False)
         screenshot(app, "4_front_part_inside.png", (-15, 10, -40))
         screenshot(app, "5_usb_side.png", (-40, 8, -10))
         front.show(False)
@@ -614,6 +708,7 @@ def build(previews=True, exports=True):
         screenshot(app, "6_lid_inside.png", (15, 10, 40))
         front.show(True)
         ref.show(True)
+        spacers.show(True)
         screenshot(app, "7_switch_side.png", (-40, -12, -12), up=(0, 0, -1))
         screenshot(app, "1_front.png", (25, 15, 40))
     with open(os.path.join(OUT, "preview", "build_log.txt"), "w", encoding="utf-8") as f:

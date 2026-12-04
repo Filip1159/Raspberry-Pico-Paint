@@ -78,8 +78,8 @@ pio run -e pico2w_pcb_ota -t upload  # OTA, as for pico2w_ota
 | R2 | 10 kΩ, 0.25 W | backlight pull-down |
 | C1 | 100 µF 10 V electrolytic, ⌀6.3 mm, **max 8 mm tall** | + to the square pad |
 | C2 | 100 nF ceramic, 2.5 mm pitch | |
-| H1, H2 | 2× M3 standoff (female-female), 20 mm + screws | to the module; length = connector stack |
-| H3, H4 | 2× M3 screws (or standoffs), to suit the case | case mounts, not on the module |
+| H1, H2 | 2× printed spacer, 23 mm + M3 screws (`hardware/case`) | to the module; length = connector stack |
+| H3, H4 | — | located by posts on the case lid |
 | — | single-sided laminate, at least 65 × 68 mm | FR4 recommended |
 | — | B327 (sodium persulfate) etchant | |
 
@@ -169,18 +169,21 @@ through the drilled holes. It is already mirrored.
    - D1 with its band at "K";
    - then C2.
 3. **J1 socket.** Plug the extension socket onto the module's header and J1
-   onto it, fit the 20 mm standoffs, then solder J1. This keeps it straight
+   onto it, fit the two printed spacers, then solder J1. This keeps it straight
    and aligned with the holes.
 4. **Pico sockets.** Plug both sockets onto the Pico's pins so that they line
    up, put them in the board (USB at the edge marked "USB"), and solder the 32
    remaining legs on the copper side. Trim them to about 1.5 mm; the case
-   leaves 2.2 mm behind the board. Then unplug the Pico until the end.
+   leaves 2.0 mm behind the board. Then unplug the Pico until the end.
 5. **C1.** Put + on the square pad, keep it low, and bend it over if needed.
 6. **Stack height.** The Pico on its sockets stands 14 mm off the board, more
    than the 11 mm that J1 alone gives under the module. So a second 1×14
    socket goes between J1 and the module's header:
-   - module header plastic + extension + J1 = 2.56 + 8.5 + 8.5 = 19.56 mm;
-   - use 20 mm standoffs; the pins take up the difference.
+   - module header plastic + extension + J1 = 2.56 + 8.5 + 8.5 = 19.56 mm
+     on paper;
+   - the built stack measured 23 mm from the module's PCB to the carrier,
+     and the case's printed spacers are made to that. Measure yours and see
+     `CARRIER_GAP` in the case script.
 
    Use a stacking header (Arduino-shield type: female on top, long legs) and
    cut its legs to 6 mm, the length of a normal male pin, so its body sits on
@@ -188,7 +191,7 @@ through the drilled holes. It is already mirrored.
    contacts.
 
    Only H1 and H2 go to the module. Until the board is in its case, its
-   bottom edge is held by the sockets and those two standoffs alone, so don't
+   bottom edge is held by the sockets and those two spacers alone, so don't
    press on it; in the case, H3 and H4 carry it.
 7. **Switch (J3).** Solder two wires from your switch to the SWITCH pads.
    Either way round works.

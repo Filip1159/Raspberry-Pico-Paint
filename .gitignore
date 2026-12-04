@@ -11,3 +11,6 @@ include/secrets.h
 *.bin
 *.elf
 *.map
+
+# Python bytecode (Fusion case script)
+__pycache__/
