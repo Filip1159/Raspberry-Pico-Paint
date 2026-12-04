@@ -5,11 +5,15 @@ A pocket drawing tablet built from a **Raspberry Pi Pico 2 W** and a 4"
 saves drawings to its internal flash, and uses Wi-Fi only for optional
 firmware updates.
 
-| Canvas | Settings | Recovery mode |
-|---|---|---|
-| ![Canvas](docs/mockups/canvas.svg) | ![Settings](docs/mockups/settings.svg) | ![Recovery mode](docs/mockups/recovery.svg) |
+<p align="center">
+  <img src="img/title.jpg" width="360" alt="Pico Paint in its 3D-printed case, showing the start-up screen">
+</p>
 
-<sub>UI mockups. The screen runs in portrait, 320×480.</sub>
+| Drawing | Gallery | Settings | Back |
+|---|---|---|---|
+| ![A drawing of a house on the canvas](img/drawing.jpg) | ![The gallery with four saved drawings](img/gallery.jpg) | ![The settings screen](img/settings.jpg) | ![The lid with the 18650 cell in its opening](img/back.jpg) |
+
+<sub>The finished device: carrier PCB in the 3D-printed case. The screen runs in portrait, 320×480.</sub>
 
 ## Features
 
@@ -93,4 +97,5 @@ include/, src/
 test/         unit tests (native)
 hardware/     carrier PCB (KiCad) and case (Fusion)
 docs/         documentation and UI mockups
+img/          photos of the built device
 ```
