@@ -145,5 +145,5 @@ To charge, take the cell out through the lid opening.
   need it.
 - **Trim** the sockets' legs to 1.5 mm on the carrier's copper side. The lid
   is 2.0 mm behind the board.
-- **Shape:** a narrower case would need either the ears of the earlier
-  version, or the cell lengthways, which would make it about 148 mm long.
+- **Shape:** a narrower case would need the cell lengthways, which would make
+  it about 148 mm long.

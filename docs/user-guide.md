@@ -195,8 +195,8 @@ The [README](../README.md) lists all the build environments. The short
 version:
 
 ```bash
-pio run -e pico2w_usb -t upload       # first flash over USB (pico2w_pcb for the carrier board)
-pio run -e pico2w_ota -t upload       # later updates over Wi-Fi (pico2w_pcb_ota)
+pio run -e pico2w_usb -t upload       # first flash over USB
+pio run -e pico2w_ota -t upload       # later updates over Wi-Fi
 ```
 
 For WSL2 OTA uploads, use `tools/ota_windows.sh` as described in

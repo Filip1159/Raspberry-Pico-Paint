@@ -34,7 +34,6 @@ void printBanner() {
                 static_cast<unsigned long>(F_CPU / 1000000UL));
   Serial.printf("  display : ILI9488 %dx%d (portrait)\n",
                 paint::config::kScreenWidth, paint::config::kScreenHeight);
-  Serial.println("  stage   : M7 Wi-Fi + OTA");
   Serial.println("========================================");
 }
 

@@ -81,7 +81,7 @@ constexpr Rect kTouchTestArea{0, 48, config::kScreenWidth, 364};
 constexpr Rect kTouchTestBack{20, 420, 280, 44};
 
 // Wi-Fi & OTA screen. The text rows occupy 64..320 and the toggle sits at the
-// same bottom position as the other full-width placeholder actions.
+// same bottom position as the other full-width actions.
 constexpr Rect kNetworkInfoArea{0, 64, config::kScreenWidth, 320};
 constexpr Rect kNetworkSignalArea{0, 188, config::kScreenWidth, 28};
 constexpr Rect kNetworkStorageArea{0, 244, config::kScreenWidth, 28};

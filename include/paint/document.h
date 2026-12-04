@@ -1,6 +1,6 @@
 #pragma once
 
-// Document metadata returned by the .pnt loader (format implemented in M6-2).
+// Document metadata returned by the .pnt loader.
 
 #include <cstdint>
 

@@ -37,7 +37,7 @@ def summarise(title, items):
 PICO_PIN_GPIO = {1: 0, 2: 1, 4: 2, 5: 3, 6: 4, 7: 5, 9: 6, 10: 7, 11: 8, 12: 9, 14: 10, 15: 11,
                  16: 12, 17: 13, 19: 14, 20: 15, 21: 16, 22: 17, 24: 18, 25: 19, 26: 20, 27: 21,
                  29: 22, 31: 26, 32: 27, 34: 28}
-# Board net -> firmware constant in the PAINT_PIN_MAP_PCB branch of config.h.
+# Board net -> firmware pin constant in include/config.h.
 NET_TO_CONSTANT = {"LCD_CS": "kDisplayCs", "LCD_DC": "kDisplayDc", "LCD_RST": "kDisplayRst",
                    "LCD_MOSI": "kDisplayMosi", "LCD_SCK": "kDisplaySck", "BL_PWM": "kBacklightPin",
                    "T_CLK": "kTouchSck", "T_DIN": "kTouchMosi", "T_OUT": "kTouchMiso",
@@ -50,9 +50,7 @@ def check_firmware_pins():
     sys.path.insert(0, HERE)
     from generate import PICO_NETS
     text = open(os.path.join(PROJ, "..", "..", "include", "config.h"), encoding="utf-8").read()
-    pcb_values = {}
-    for block in re.findall(r"#if PAINT_PIN_MAP_PCB\n(.*?)#else", text, re.S):
-        pcb_values.update({k: int(v) for k, v in re.findall(r"constexpr uint8_t (\w+) = (\d+);", block)})
+    pcb_values = {k: int(v) for k, v in re.findall(r"constexpr uint8_t (\w+) = (\d+);", text)}
     problems = 0
     for pin, net in PICO_NETS.items():
         if net in NET_TO_CONSTANT:

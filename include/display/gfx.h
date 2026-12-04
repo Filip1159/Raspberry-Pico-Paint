@@ -1,6 +1,6 @@
 #pragma once
 
-// Low-level drawing primitives (implementation lands in M2).
+// Low-level drawing primitives.
 // All coordinates are clipped to the target rectangle by the caller.
 
 #include <cstdint>

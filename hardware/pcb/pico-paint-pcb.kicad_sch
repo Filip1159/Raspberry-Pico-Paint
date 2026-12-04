@@ -3881,7 +3881,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "M3 standoff"
+		(property "Value" "M3 spacer"
 			(at 154.94 184.15 0)
 			(effects
 				(font
@@ -3944,7 +3944,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "M3 standoff"
+		(property "Value" "M3 spacer"
 			(at 167.64 184.15 0)
 			(effects
 				(font
@@ -4255,7 +4255,7 @@
 		)
 		(uuid "aa70bd50-ccaf-512f-8a25-8e75bba1e738")
 	)
-	(text "Pico Paint carrier v2 - single-sided, toner transfer.\nFirmware pin map: build with -DPAINT_PIN_MAP_PCB=1 (include/config.h).\nDisplay SPI0: SCK GP22, MOSI GP19, CS GP16, D/C GP18, RESET GP17, LED GP26 (PWM via R1).\nTouch SPI1: CLK GP14, MOSI GP11, MISO GP8, CS GP12, IRQ GP7.\nPins marked no-connect at 1, 2, 5, 17, 30, 32-35: header legs are cut so tracks can pass."
+	(text "Pico Paint carrier v2 - single-sided, toner transfer.\nFirmware pin map: include/config.h.\nDisplay SPI0: SCK GP22, MOSI GP19, CS GP16, D/C GP18, RESET GP17, LED GP26 (PWM via R1).\nTouch SPI1: CLK GP14, MOSI GP11, MISO GP8, CS GP12, IRQ GP7.\nPins marked no-connect at 1, 2, 5, 17, 30, 32-35: header legs are cut so tracks can pass."
 		(exclude_from_sim no)
 		(at 20.32 17.78 0)
 		(effects

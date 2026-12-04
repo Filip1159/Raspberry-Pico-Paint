@@ -240,8 +240,6 @@ void Ui::drawAbout(uint16_t* fb, int fbWidth, const Rect& clip) {
   gfx::drawText(fb, fbWidth, clip, {20, 244}, "ILI9488 320x480", kText, 2);
   gfx::drawText(fb, fbWidth, clip, {20, 272}, "HR2046 touch", kText, 2);
   gfx::drawText(fb, fbWidth, clip, {20, 300}, "LittleFS 2 MB", kText, 2);
-  gfx::drawText(fb, fbWidth, clip, {20, 340}, "M8 settings + recovery",
-                kTextDim, 2);
 }
 
 }  // namespace paint

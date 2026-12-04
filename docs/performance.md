@@ -102,16 +102,3 @@ Drawings are converted to PNG while they are sent, one row at a time, with a
 417,375 bytes; that keeps the converter small and lets the browser show a
 progress bar. The serial log prints how long each download took
 (`[web] img0001.pnt as PNG in ... ms`).
-
-## Targets
-
-| Metric | Target |
-|---|---|
-| Touch sampling | 100 Hz |
-| Touch to pixel | < 40 ms |
-| 8 px brush stroke | ≥ 30 updates/s |
-| Button feedback | < 50 ms |
-| Save (typical drawing) | < 500 ms |
-| Load | < 1 s |
-| Boot to canvas | < 2.5 s |
-| OTA update (400 KB) | < 60 s on a LAN |

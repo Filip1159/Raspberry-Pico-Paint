@@ -1,9 +1,8 @@
 #pragma once
 
-// Persisted device settings. Calibration persistence landed in M3; the M6-8
-// schema adds the last-opened file and feature flags, while the M8 settings
-// screen is the public UI. Kept separate from include/config.h to avoid name
-// confusion.
+// Persisted device settings: touch calibration, the last-opened file, feature
+// flags and the options on the Settings screen. Kept separate from
+// include/config.h to avoid name confusion.
 
 #include <cstdint>
 

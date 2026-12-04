@@ -74,7 +74,7 @@ PICO_FRONT_Z = PICO_BACK_Z - 1.0                       # 16.65, component side (
 USB_Z = PICO_FRONT_Z - 1.4                             # micro-USB centre
 
 # ---------------------------------------------------------------------------
-# Printed spacers (instead of bought standoffs): round tubes with an M3 pilot
+# Printed spacers: round tubes with an M3 pilot
 # hole right through; the M3 screws cut their own thread from both ends. All
 # four are the same, so the far pair is as long as the H1/H2 pair.
 # ---------------------------------------------------------------------------
@@ -400,7 +400,7 @@ def build_front(root):
     p.box(*WINDOW, FRONT_OUT_Z - 1.0, FRONT_IN_Z, CUT, r=1.0)
     f, w = on_face(FRONT_OUT_Z), inside(WINDOW)
     p.chamfer(p.edges_where(lambda bb: f(bb) and w(bb)), WINDOW_CHAMFER, "window")
-    # Countersunk M3 screws from the front into the module standoffs.
+    # Countersunk M3 screws from the front, through the module into the spacers.
     p.countersunk_holes(MOD_HOLES, FRONT_OUT_Z, FRONT_T + GLASS_T + FRONT_GAP + 0.3, True)
     return p
 

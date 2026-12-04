@@ -10,29 +10,28 @@ Header pins, top to bottom:
 
 `T_OUT` is the touch controller's data output (MISO).
 
-## Pin maps
+## Pin map
 
-There are two pin maps. The breadboard map is the default. The
-[carrier PCB](../hardware/pcb/README.md) uses its own map so that its
-single-sided tracks don't cross; build it with the `pico2w_pcb` environment.
-Both are defined in `include/config.h`.
+The [carrier PCB](../hardware/pcb/README.md) makes these connections. The
+pins are chosen so that its single-sided tracks don't cross, and they are
+defined in `include/config.h`.
 
-| Function | Module pin | Breadboard | Carrier PCB |
-|---|---|---|---|
-| Power | VCC | 3V3 | 3V3 |
-| Ground | GND | GND | GND |
-| Display CS | CS | GP17 | GP16 |
-| Display D/C | D/C | GP16 | GP18 |
-| Display reset | RESET | GP20 | GP17 |
-| Display data | SDI | GP19 | GP19 |
-| Display clock | SCK | GP18 | GP22 |
-| Display MISO | SDO(MISO) | not connected | not connected |
-| Backlight | LED | GP21 | GP26 |
-| Touch clock | T_CLK | GP10 | GP14 |
-| Touch data in | T_DIN | GP11 | GP11 |
-| Touch data out | T_OUT | GP12 | GP8 |
-| Touch CS | T_CS | GP13 | GP12 |
-| Touch IRQ | T_IRQ | GP14 | GP7 |
+| Function | Module pin | Pico 2 W |
+|---|---|---|
+| Power | VCC | 3V3 |
+| Ground | GND | GND |
+| Display CS | CS | GP16 |
+| Display D/C | D/C | GP18 |
+| Display reset | RESET | GP17 |
+| Display data | SDI | GP19 |
+| Display clock | SCK | GP22 |
+| Display MISO | SDO(MISO) | not connected |
+| Backlight | LED | GP26 |
+| Touch clock | T_CLK | GP14 |
+| Touch data in | T_DIN | GP11 |
+| Touch data out | T_OUT | GP8 |
+| Touch CS | T_CS | GP12 |
+| Touch IRQ | T_IRQ | GP7 |
 
 The display uses SPI0 and the touch controller SPI1. GP23, GP24, GP25 and GP29
 belong to the Pico W's wireless chip; don't use them.
@@ -56,11 +55,11 @@ the display.
 On this module the `LED` pin is a control input for an onboard backlight
 transistor, not the LED supply: high is on, low is off. Drive it from a GPIO
 through 1 kΩ, with 10 kΩ to GND so the backlight stays off while the Pico
-boots. The firmware dims it with PWM.
+boots. On the carrier these are R1 and R2. The firmware dims it with PWM.
 
 ```
 Pico 2 W                         Module
-GP21 ──── 1k ────┬────────────── LED
+GP26 ──── 1k ────┬────────────── LED
                  │
                 10k
                  │

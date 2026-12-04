@@ -194,7 +194,7 @@ void Ui::setScreen(Screen next) {
   backPress_.reset();
   galleryDialog_ = GalleryDialog::None;
   gallerySelected_ = -1;
-  // Do not carry a toast from the canvas over a placeholder screen.
+  // Do not carry a toast over to the next screen.
   toastActive_ = false;
   dirty_.add(ui_layout::kScreen);
 }

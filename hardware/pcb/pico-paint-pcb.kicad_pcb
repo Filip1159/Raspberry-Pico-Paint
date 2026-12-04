@@ -807,7 +807,7 @@
 				)
 			)
 		)
-		(property "Value" "M3 standoff"
+		(property "Value" "M3 spacer"
 			(at 0 4.15 0)
 			(layer "F.Fab")
 			(hide yes)
@@ -2754,7 +2754,7 @@
 				)
 			)
 		)
-		(property "Value" "M3 standoff"
+		(property "Value" "M3 spacer"
 			(at 0 4.15 0)
 			(layer "F.Fab")
 			(hide yes)

@@ -39,7 +39,7 @@ MODULE_W = 61.74     # module PCB width
 MODULE_H = 108.04    # module PCB height
 HOLE_INSET_X = 3.42  # mounting-hole centres from the long (side) edges
 HOLE_INSET_Y = 3.00  # mounting-hole centres from the short (header / far) edges
-HOLE_DRILL = 3.2     # carrier hole for M3 (or M2.5) standoffs
+HOLE_DRILL = 3.2     # carrier hole for the M3 screws
 HDR_Y = 2.0          # header pin row: distance from the header edge
 HDR_DX = 0.0         # header centre offset from the board centre (+ = right)
 
@@ -131,11 +131,11 @@ PARTS = {
     "D1": ("1N5817", "Device:D_Schottky", "D_DO-41_P10.16_TT", (9.5, PARTS_Y, 0),
            (30.48, 132.08), {1: "VSYS", 2: "BAT_SW"}),
 }
-# H1/H2 line up with the module's header-side holes (standoffs to the
+# H1/H2 line up with the module's header-side holes (printed spacers to the
 # display); H3/H4 are at the carrier's own bottom corners (case mounts).
 MODULE_HOLES = [(HOLE_INSET_X, HOLE_INSET_Y), (MODULE_W - HOLE_INSET_X, HOLE_INSET_Y),
                 (HOLE_INSET_X, MODULE_H - HOLE_INSET_Y), (MODULE_W - HOLE_INSET_X, MODULE_H - HOLE_INSET_Y)]
-for i, (hx, hy, value) in enumerate([(*MODULE_HOLES[0], "M3 standoff"), (*MODULE_HOLES[1], "M3 standoff"),
+for i, (hx, hy, value) in enumerate([(*MODULE_HOLES[0], "M3 spacer"), (*MODULE_HOLES[1], "M3 spacer"),
                                      (HOLE_INSET_X, BOARD_H - HOLE_INSET_Y, "M3 case mount"),
                                      (BOARD_W - HOLE_INSET_X, BOARD_H - HOLE_INSET_Y, "M3 case mount")],
                                     start=1):
@@ -481,7 +481,7 @@ def build_schematic():
 
     items.append(note(
         "Pico Paint carrier v2 - single-sided, toner transfer.\n"
-        "Firmware pin map: build with -DPAINT_PIN_MAP_PCB=1 (include/config.h).\n"
+        "Firmware pin map: include/config.h.\n"
         "Display SPI0: SCK GP22, MOSI GP19, CS GP16, D/C GP18, RESET GP17, LED GP26 (PWM via R1).\n"
         "Touch SPI1: CLK GP14, MOSI GP11, MISO GP8, CS GP12, IRQ GP7.\n"
         "Pins marked no-connect at 1, 2, 5, 17, 30, 32-35: header legs are cut so tracks can pass.",

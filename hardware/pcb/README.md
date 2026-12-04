@@ -43,21 +43,21 @@ It is designed for **home etching by toner transfer**:
 
 ## Firmware
 
-The board needs its own pin map so that no tracks cross. It is selected at
-build time; the default build still matches the breadboard wiring.
+The firmware's pin map (`include/config.h`) is this board's, chosen so that
+no tracks cross.
 
 ```sh
-pio run -e pico2w_pcb -t upload      # USB
-pio run -e pico2w_pcb_ota -t upload  # OTA, as for pico2w_ota
+pio run -e pico2w_usb -t upload      # USB
+pio run -e pico2w_ota -t upload      # OTA
 ```
 
-| Signal | Breadboard (default) | PCB (`-DPAINT_PIN_MAP_PCB=1`) |
-|---|---|---|
-| Display CS / D/C / RESET | GP17 / GP16 / GP20 | GP16 / GP18 / GP17 |
-| Display SCK / MOSI (SPI0) | GP18 / GP19 | GP22 / GP19 |
-| Backlight PWM | GP21 | GP26 (through R1) |
-| Touch CLK / MOSI / MISO (SPI1) | GP10 / GP11 / GP12 | GP14 / GP11 / GP8 |
-| Touch CS / IRQ | GP13 / GP14 | GP12 / GP7 |
+| Signal | Pin |
+|---|---|
+| Display CS / D/C / RESET | GP16 / GP18 / GP17 |
+| Display SCK / MOSI (SPI0) | GP22 / GP19 |
+| Backlight PWM | GP26 (through R1) |
+| Touch CLK / MOSI / MISO (SPI1) | GP14 / GP11 / GP8 |
+| Touch CS / IRQ | GP12 / GP7 |
 
 `tools/check.py` fails if the board and `include/config.h` disagree.
 
@@ -207,7 +207,7 @@ through the drilled holes. It is already mirrored.
 ## Power
 
 - On battery: cell → switch → D1 → the Pico's VSYS. The Pico makes 3.3 V for
-  itself and the display, as on the breadboard.
+  itself and the display.
 - With USB plugged in, the Pico runs from USB whatever the switch position.
 - **The board does not charge the cell.** D1 stops the USB supply from
   flowing back into it, so USB and the battery can be connected at the same

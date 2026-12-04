@@ -15,8 +15,6 @@ cable after the first flash.
 5. Drawings and settings survive, because only the firmware is replaced.
 
 The first flash **must** be over USB. Every later update can be wireless.
-For the carrier PCB, use `pico2w_pcb_ota` instead of `pico2w_ota` everywhere
-below.
 
 ## Configuration
 

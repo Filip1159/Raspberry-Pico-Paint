@@ -1,6 +1,6 @@
 #pragma once
 
-// Boot-health counter (M8-3). A tiny /boot.health file counts consecutive
+// Boot-health counter. A tiny /boot.health file counts consecutive
 // boots that did not survive long enough to be marked healthy. The main loop
 // clears it after five seconds; if the count reaches three, the next boot
 // enters recovery mode without Wi-Fi or autosave.

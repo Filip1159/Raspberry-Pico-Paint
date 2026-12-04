@@ -31,9 +31,6 @@ jobs:
       - name: Build diagnostics firmware
         run: pio run -e pico2w_diag
 
-      - name: Build PCB pin-map firmware
-        run: pio run -e pico2w_pcb
-
       - name: Run native unit tests
         run: pio test -e native
 

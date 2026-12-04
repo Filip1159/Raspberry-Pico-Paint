@@ -45,8 +45,8 @@ firmware updates.
 | Display | 4.0" 480×320 SPI TFT, ILI9488, with HR2046 (XPT2046-compatible) resistive touch, 14-pin header (`KMRTM40045-SPI`) |
 | Power | USB, or one 18650 Li-ion cell with the carrier board |
 
-You can wire it up on a breadboard ([wiring](docs/wiring.md)), or build the
-complete handheld:
+The handheld is made of two parts ([wiring](docs/wiring.md) has the pin
+map):
 
 - [**Carrier PCB**](hardware/pcb/README.md): a single-sided board you can make
   at home with toner transfer. It plugs onto the display's header and carries
@@ -67,9 +67,8 @@ pio device monitor -b 115200        # serial log
 
 | Environment | Use |
 |---|---|
-| `pico2w_usb` | Breadboard wiring, flashed over USB |
-| `pico2w_pcb` | Carrier PCB pin map, flashed over USB |
-| `pico2w_ota`, `pico2w_pcb_ota` | Same builds, uploaded over Wi-Fi |
+| `pico2w_usb` | Flashed over USB |
+| `pico2w_ota` | Same build, uploaded over Wi-Fi |
 | `pico2w_diag` | Display and UI benchmarks on the serial log |
 | `native` | Unit tests on your computer: `pio test -e native` |
 
@@ -84,7 +83,7 @@ MinGW.
 ## Documentation
 
 - [User guide](docs/user-guide.md): using the device.
-- [Wiring](docs/wiring.md): pin maps and display notes.
+- [Wiring](docs/wiring.md): pin map and display notes.
 - [OTA updates](docs/ota.md): setting up and troubleshooting Wi-Fi updates.
 - [Performance](docs/performance.md): memory budget and measured speeds.
 
